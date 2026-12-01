@@ -1990,13 +1990,53 @@ c627756（Codex t77）修正：LOS 與 map TF 分離、`map_invalid_grace` 0.5 s
 - 下一步：優先解決動態行人互等及主線跟隨驗證；faster-follow 須先恢復貨架情境表現並完成安全回歸，再評估合併。
 - 審查驗證：待驗證。
 
-## 2026-12-01：定位導航防護、模擬行人退讓與驗證（進行中）
+## 2026-12-01：定位導航防護、有限行人退讓與模擬驗證
 
-- 已從 develop 7729cd1 建立 `codex/localization-navigation-validation`，先以 22b96f5 同步上一輪盤點到遠端；不合併 faster-follow 的速度與跟隨實驗。
-- 重用 faster-follow 的定位防護邏輯，補上無效／缺失資料拒絕、雷射時效及取樣時刻 TF、旋轉地圖原點、圓形命中距離與輸入檢查。AMCL 到達同時要求 covariance、雷射／地圖一致率及目標期間無 map→odom 大跳變；下一目標重新建立基準。缺少證據會 ABORTED，不會自動重定位或重試。
-- 額外行人持續受阻 4 秒後，沿原路徑倒退最多相當於 1.20 公尺的路徑時間；退讓掃掠沿用安全距離，退讓一次後等待原阻塞點清空。模擬真值仍只供行人演員及驗收，不進入機器人控制。這是情境版本變更，不能與舊場景直接當作同版控制器比較。
-- 修正 ROADMAP 中已完成卻未勾選的 Mac arm64 原生建置項目；不把既有圖形退出問題標為解決。
-- 沙盒外使用獨立 Compose 專案 `shopping-locnav-20261201`、測試容器 `shopping-locnav-runtime`、ROS_DOMAIN_ID=46；未發布主機連接埠，未停止其他專案容器。Humble／Fortress 原生 amd64 映像及 9 套件工作區建置完成；Nav2 子模組固定 dd063030b9c4bee8beee1af0c9f572870c41550b，19 套件及 110 項動態連結檢查通過。
-- 初輪容器 pytest 因掛載擁有者觸發 Git safe.directory 而有 4 項失敗；以單次命令限定 `/repo` 後，1321 項通過。另修正目標開始前的跳變基準並補測，最終結果待下方收尾更新。colcon 初輪 940 tests、0 errors、0 failures、5 skipped。
-- apt 預設場景 nav-check 6/6 PASS，真值終點誤差 0.137 m；六區定位、抵達故障注入及 fork 動態行人驗證仍在進行。完整量測保留於忽略版控的 `output/locnav-20261201/`。
-- 審查驗證：待驗證。
+### 修改與同步
+
+- 從 develop `7729cd1` 建立 `codex/localization-navigation-validation`；`22b96f5` 先同步盤點，`8e305fb` 提交定位導航修正與測試。已推送功能分支並建立 [PR #27 草稿](https://github.com/2006wu/Almighty-shopping-car/pull/27)，未合併 develop 或 main，未引入 faster-follow 的速度實驗或硬體分支。
+- 重用 faster-follow 的雷射／地圖一致率與 map→odom 跳變邏輯，補齊輸入檢查、缺資料拒絕、雷射時效、取樣時刻 TF、旋轉地圖原點及圓形命中距離。AMCL 到達須同時符合既有終點／covariance 條件、至少 0.5 一致率，以及目標期間無超過 0.3 m／0.3 rad 的定位修正；不會自動重定位或重試。
+- 對 AMCL 未來時間戳的 TF，先查當下確認可用性，再取最新離散修正檢查跳變，避免插值攤平修正量。新目標先建立基準再清除舊目標的跳變旗標，保留取消、逾時及舊 generation 隔離。
+- 首輪穿越回程實際抵達，卻因最新雷射比 TF 緩衝區早到 0.02 秒而被拒絕。修正為最多保留五筆雷射，選用仍在原 0.5 秒時效內、且有自身取樣時刻 TF 的最新資料；有效低分立即拒絕，不挑較舊高分。過期／未來時間資料仍不參與評分，無有效配對仍 ABORTED。新增相關回呼、邊界與生命週期測試。
+- 額外行人受阻 4 秒後，沿原路徑倒退最多相當於 1.20 m 的路徑時間，退讓掃掠沿用安全距離；退讓一次後等待原阻塞點清空。缺真值停止、aggressive 旗標及時鐘重設均有測試。真值只供模擬演員與驗收，不進入導航或機器人控制。
+- ROADMAP 補上既有 Mac arm64 建置結果，並將已驗證的 AMCL 定位／抵達防護，與尚待多輪驗證的動態場景分開列示。
+
+### 環境與自行檢查
+
+沙盒外使用原生 amd64 Ubuntu 22.04／ROS 2 Humble／Gazebo Fortress，獨立 Compose 專案 `shopping-locnav-20261201`、容器 `shopping-locnav-runtime`、ROS_DOMAIN_ID=46；不發布主機連接埠。未停止其他專案容器。Nav2 子模組固定 `dd063030b9c4bee8beee1af0c9f572870c41550b`。
+
+| 項目 | 自行檢查結果 | 審查驗證 |
+| --- | --- | --- |
+| 原生映像、ROS 工作區 | compute 映像及 9 套件工作區建置成功 | 待驗證 |
+| 固定 Nav2 fork | 19 套件建置、110 項 fork／apt 動態連結檢查 PASS | 待驗證 |
+| 最終 Humble pytest | 1329 passed、2 個既有 xacro 警告，無失敗或略過 | 待驗證 |
+| colcon 套件測試（初輪） | 940 tests、0 errors、0 failures、5 skipped；後續邏輯修正由最終 pytest 覆蓋 | 待驗證 |
+| 最終靜態檢查 | rosidl、YAML／RViz、XML／SDF／launch／Python／Bash、七情境及兩／三錨點 × ekf／ground_truth xacro 展開 PASS | 待驗證 |
+| apt／AMCL 預設 nav-check | 6/6 PASS，獨立真值終點誤差 0.137 m | 待驗證 |
+| apt／AMCL 六區定位 | 6/6 PASS；定位 RMSE 0.042 m、最大 0.075 m | 待驗證 |
+| fork／AMCL alt_start nav-check | 6/6 PASS，獨立真值終點誤差 0.114 m | 待驗證 |
+| 最新版抵達故障注入 | 6/6 PASS：正常成功、缺雷射、全過期雷射、定位跳變、新目標重設、低協方差錯位 | 待驗證 |
+| fork 跟隨故障回歸 | 7/7 PASS：UWB stale／dropout／noise、雷射 drop／freeze／front、odom freeze | 待驗證 |
+| fork 障礙故障回歸（獨立新場景） | 4/4 PASS：前方減速／停止、雷射 drop／freeze | 待驗證 |
+
+容器初輪有 4 項 Git 擁有者檢查失敗；以單次命令限定 `/repo` 的 safe.directory 後通過，未變更產品測試。暫存抵達測試工具亦保留久停 AMCL 樣本過期與 NumPy 布林序列化失敗的早期紀錄；正式測試重新初始化定位以取得新樣本，未放寬產品時效門檻。
+
+### 行人穿越與 bag 證據
+
+- 新 bag：`bags/locnav_20261201_aisle_fork`、`bags/locnav_20261201_aisle_fork_r2`。場景維持原 waypoint／pauses，演員改為有限退讓；保存 scenario／world／person_path、錄製 manifest、程式差異快照及診斷工具於 `output/locnav-20261201/`，均不入版控。
+- 首輪 household 成功，真值誤差 0.107 m；entrance 真值誤差 0.085 m，卻因雷射／TF 配對競態回報 ABORTED。該失敗與原 bag 保留，未覆寫。
+- 配對修正後，從相同的模擬時間 57.385 s 送出 household。兩目標均 SUCCEEDED，壁鐘 52.44／60.37 秒；bag 對齊結果的位置誤差 0.0886／0.0882 m、yaw 誤差 0.0095／0.1414 rad，均符合原 0.20 m／0.20 rad 及 90 秒要求。
+- bag 重算共 9821 筆車體姿態、9819 筆人物配對；最小人物淨空 0.3414 m、靜態淨空 0.4026 m，未觀察到幾何接觸或墜落。這是離散取樣結果，不是連續碰撞感測器驗收。
+- 左側縱向路徑原本向南，89.420–93.398 s 實測行人反向向北，y=4.1767→5.3692 m，退讓 1.1925 m；之後機器人通過並完成目標。
+- 成本地圖抽查：全域 133 筆中 109 筆在當前人物附近有 lethal 標記；局部 167 筆中有 30 筆。以曾標記為 100 的人物舊位置，另觀察到全域 25、局部 7 次降為非 lethal，確認兩者均有標記與清除。未將未觀測、仍受遮擋或未清除的其他取樣列為通過，也不保證所有殘影已排除；詳見 `costmap-probe.json`。
+- map→odom 最後改為離散修正取樣後，以 alt_start 及新版抵達故障注入驗證；未再重跑第三份穿越 bag。兩份穿越 bag 的控制器／行人程式與最終提交一致。
+
+### 限制與下一步
+
+- 抵達故障注入使用真實 Gazebo 雷射／地圖／TF，但成功結果與小協方差是注入回呼，未宣稱完整重現實際 Nav2 假 SUCCEEDED。最新版正常一致率 1.000；錯位一致率 0.339，在 covariance 健康且跳變旗標清除時，仍獨立拒絕成功。
+- 新演員規則是模擬場景版本變更，不能直接宣稱真實人群或舊 t76 控制器效能改善。多輪相遇時序、遮擋壓力、aggressive／noyield 實測及 narrow_pass 仍待驗證；checkout_queue 維持排除。
+- 一致率無法完全辨識重複走道的定位歧義，動態遮蔽可能保守拒絕；沒有行進中自動取消、完整綁架偵測或自動重定位。久停未更新的 AMCL 樣本仍按既有 5 秒門檻拒絕，不能靠單純延長等待取得新樣本。
+- 故障回歸維持既有腳本的 cmd≤0.8 s／truth≤1.5 s、停住≥0.3 s 與移動基準／恢復要求。跟隨輪次最大命令／真值停止時間為 0.671／0.704 s；不將這項 PASS 等同全部 METRICS 建議門檻皆達標。
+- 未測 Mac／arm64 GUI、真實硬體、collision_monitor 或 reacquire；本輪不修圖形退出問題，不調整速度／安全距離／Nav2 容差。
+- 下一步：審查 PR #27，增加不同相遇時序及未讓行壓力測試，補完整 Nav2 錯位驗證與跟隨 reacquire；不以本輪結果勾選整體動態穩健性完成。
+- 測試結束後關閉本輪專用容器，保留映像、建置卷、bag 與量測；其他專案維持原狀。審查驗證維持待驗證。
