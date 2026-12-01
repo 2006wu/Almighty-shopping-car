@@ -2,7 +2,7 @@
 
 目標展示為 12 × 10 公尺的小型模擬商店，恰好四排貨架與三條貨架間走道（各寬 1.6 公尺），包含入口與結帳區。
 
-目前為 2026 年 10 月；2027 年 2 月前以模擬完成演算法與介面。負責範圍維持 SLAM、Nav2 與人物跟隨，其他組員的介面另行協調。
+截至 2026 年 12 月 1 日；2027 年 2 月前以模擬完成演算法與介面。負責範圍維持 SLAM、Nav2 與人物跟隨，其他組員的介面另行協調。
 
 ## 階段 0：骨架（2026 年 10 月）
 
@@ -19,7 +19,7 @@
 ## 階段 1：模擬啟動與商店建圖（2026 年 10–11 月）
 
 - [x] 確認 amd64 建置、雙容器 DDS（共用網路命名空間）、RViz 與雷射軟體繪圖。
-- [ ] 確認 Mac arm64（Docker Desktop）建置與執行。
+- [x] 確認 Mac arm64（Docker Desktop）建置與執行。（2026-10-27 已完成原生建置、基本建圖與帶路；圖形退出異常仍待修復，見 PROGRESS。）
 - [x] 確認 TF、時間、輪子方向與雷射座標；模擬 `/odom` 改用 OdometryPublisher 真值，並以等效輪距係數補償滑移轉向。
 - [x] 加入里程計噪聲模型與 IMU／輪速 EKF，取代真值里程計（2026-10-23，預設 `odom_source:=ekf`）。
 - [x] 遙控走遍三條走道與入口／結帳區，調整 slam_toolbox，儲存格網與位姿圖（2026-10-23，改以 `dev.sh map-tour` 自動巡航；格網入庫、位姿圖本機重建）。
@@ -30,7 +30,9 @@
 - [x] 改用 Regulated Pure Pursuit，調整足跡、膨脹距離與速度平滑。
 - [x] 驗證六個區域與中文別名（即時建圖下連續 10 個目標成功）。
 - [x] 驗證動作拒絕／失敗／取消（2026-10-23，`dev.sh nav-check --tolerance-check` 6/6 通過）。
-- [ ] 驗證窄走道、結帳區、人員穿越與 AMCL 替代定位（2026-10-24：AMCL likelihood_field 參數六區 PASS，snacks 0.096 m；情境部分待驗證）。（2026-10-27 t76：結帳排隊不在範圍；aisle_crossing 讓行後無接觸但 household 仍 ABORTED 0.584 m（雙方互等死鎖）；narrow_pass 低優先，ABORTED 但無接觸；AMCL 替代定位 loc-check PASS）
+- [x] 驗證 AMCL 替代定位。（2026-12-01：apt 預設六區 PASS，定位 RMSE 0.042 m；fork alt_start 動作回歸 6/6。）
+- [x] 加入 AMCL 抵達一致性與 map→odom 跳變防護。（2026-12-01：回呼注入 6/6。實際 Nav2 錯位場次回報 SUCCEEDED，真值距目標 4.50 m，區域導航器以雷射一致率 0.117 拒絕。）
+- [ ] 完成動態行人與窄走道穩健性驗證。（2026-12-01：完成 12 秒、30 秒及 57.385 秒的相遇時序。3.00 m 退讓版本真值驗收 5/6，入口一次 yaw 為 0.2004 rad。不讓行壓力場次有零淨空及 ABORTED，窄走道仍待驗證且優先度低。checkout_queue 已排除。）
 - [x] Nav2 改用使用者私有 fork（`2006wu/Eurobot-2027-Navigation2`，Humble、Nav2 1.1.16）原始碼建置，取代 apt Nav2，以便修改 Nav2 內部；說明引入方式及私有來源對公開 repo 建置的影響（2026-10-23 決定；2026-10-24 接上 fork `shopping-car` bf60ee0，建置／連結／lifecycle 驗證通過，launch 預設仍為 apt，需 `nav2_stack:=fork`）。（2026-10-27：PR #22 合併，`nav2_stack:=auto` 預設使用 fork，未建置私有子模組時回退 apt）
 - [x] 沿用 fork 的 to_pose 行為樹（`navigate_to_pose_w_selector.xml`），只調整恢復：保留 NonStop、保留 Shrink＋Wait、移除 Escape（2026-10-24：to_pose 與 through_poses 樹皆僅 Shrink＋Wait，Shrink safe 模式於模擬中執行並還原）。
 - [x] 控制器改用 fork 的 TEB（比 MPPI 好調），完成四輪差速車參數，並與 apt Nav2 的 guided shopping 結果比較。（2026-10-24：fork nav-check 5/6，終點誤差 0.604 m、loc-check 走道卡住，待 t23 footprint clearance 後再比較）（2026-10-27：fork TEB＋Smac2D nav-check 6/6、區域容差 0.043 m，loc-check 六區全過；apt 基準 nav-check 5/5）
@@ -49,7 +51,7 @@
 - [x] 比較兩錨點與三錨點，記錄前後歧義與幾何配置的誤差（離線研究，見 UWB_STUDY.md）。
 - [x] 掃描測距噪聲、偏差、NLOS 機率、掉包率與更新頻率（離線研究）。
 - [ ] 確認人物幾何與 UWB 真值路徑同步、模型位姿橋接正確。
-- [ ] 評估濾波延遲、轉彎跟隨、近距停止與重新取得目標。（2026-10-27 PR #24：濾波延遲 0.07 s、follow_turns 誤差 RMSE 0.590／0.593 m、near_stop 5/5、stop_go PASS；重新取得目標情境 NOT_COVERED，故未勾）
+- [ ] 評估濾波延遲、轉彎跟隨、近距停止與重新取得目標。（2026-10-27 PR #24：濾波延遲 0.07 s、follow_turns 誤差 RMSE 0.590／0.593 m、near_stop 5/5、stop_go PASS；重新取得目標情境 NOT_COVERED。2026-12-01：4 秒 UWB dropout 後於 0.053 秒重新取得，預設情境直線／轉彎誤差仍超標。）
 
 ## 階段 4：模式、安全與恢復（2026 年 12 月）
 
@@ -67,7 +69,7 @@
 
 ## 階段 6：硬體準備（2027 年 1 月）
 
-- [ ] 在 arm64 原生環境驗證容器，避免綁定特定板卡 SDK。
+- [x] 在 arm64 原生環境驗證容器，避免綁定特定板卡 SDK。（2026-10-27 Mac arm64 驗證；不代表車載硬體驗收。）
 - [x] 定義真實雷射、IMU、UWB、輪式里程計與底盤命令介面。（2026-10-24：介面與 rosidl 訊息已定義；僅模擬驗證）
 - [x] 為未來驅動加入預設 false 的硬體選項與啟用文件。（2026-10-24：use_real_* 預設 false；模擬回歸 nav 5/5、故障 11/11）
 - [ ] 設計含時間戳、錨點識別與有效性的 UWB 訊息；校正高度及時間同步。
