@@ -31,8 +31,8 @@
 - [x] 驗證六個區域與中文別名（即時建圖下連續 10 個目標成功）。
 - [x] 驗證動作拒絕／失敗／取消（2026-10-23，`dev.sh nav-check --tolerance-check` 6/6 通過）。
 - [x] 驗證 AMCL 替代定位。（2026-12-01：apt 預設六區 PASS，定位 RMSE 0.042 m；fork alt_start 動作回歸 6/6。）
-- [x] 加入 AMCL 抵達一致性與 map→odom 跳變防護。（2026-12-01：感測時效、雷射／TF 配對及低協方差假抵達回呼注入 6/6；不是完整綁架偵測或自動重定位。）
-- [ ] 完成動態行人與窄走道穩健性驗證。（2026-12-01：新版有限退讓的 aisle_crossing 兩目標成功，真值誤差 0.089／0.088 m，人物最小淨空 0.341 m；仍須多輪相遇時序及壓力測試。checkout_queue 已排除，narrow_pass 低優先。）
+- [x] 加入 AMCL 抵達一致性與 map→odom 跳變防護。（2026-12-01：回呼注入 6/6。實際 Nav2 錯位場次回報 SUCCEEDED，真值距目標 4.50 m，區域導航器以雷射一致率 0.117 拒絕。）
+- [ ] 完成動態行人與窄走道穩健性驗證。（2026-12-01：完成 12 秒、30 秒及 57.385 秒的相遇時序。3.00 m 退讓版本真值驗收 5/6，入口一次 yaw 為 0.2004 rad。不讓行壓力場次有零淨空及 ABORTED，窄走道仍待驗證且優先度低。checkout_queue 已排除。）
 - [x] Nav2 改用使用者私有 fork（`2006wu/Eurobot-2027-Navigation2`，Humble、Nav2 1.1.16）原始碼建置，取代 apt Nav2，以便修改 Nav2 內部；說明引入方式及私有來源對公開 repo 建置的影響（2026-10-23 決定；2026-10-24 接上 fork `shopping-car` bf60ee0，建置／連結／lifecycle 驗證通過，launch 預設仍為 apt，需 `nav2_stack:=fork`）。（2026-10-27：PR #22 合併，`nav2_stack:=auto` 預設使用 fork，未建置私有子模組時回退 apt）
 - [x] 沿用 fork 的 to_pose 行為樹（`navigate_to_pose_w_selector.xml`），只調整恢復：保留 NonStop、保留 Shrink＋Wait、移除 Escape（2026-10-24：to_pose 與 through_poses 樹皆僅 Shrink＋Wait，Shrink safe 模式於模擬中執行並還原）。
 - [x] 控制器改用 fork 的 TEB（比 MPPI 好調），完成四輪差速車參數，並與 apt Nav2 的 guided shopping 結果比較。（2026-10-24：fork nav-check 5/6，終點誤差 0.604 m、loc-check 走道卡住，待 t23 footprint clearance 後再比較）（2026-10-27：fork TEB＋Smac2D nav-check 6/6、區域容差 0.043 m，loc-check 六區全過；apt 基準 nav-check 5/5）
@@ -51,7 +51,7 @@
 - [x] 比較兩錨點與三錨點，記錄前後歧義與幾何配置的誤差（離線研究，見 UWB_STUDY.md）。
 - [x] 掃描測距噪聲、偏差、NLOS 機率、掉包率與更新頻率（離線研究）。
 - [ ] 確認人物幾何與 UWB 真值路徑同步、模型位姿橋接正確。
-- [ ] 評估濾波延遲、轉彎跟隨、近距停止與重新取得目標。（2026-10-27 PR #24：濾波延遲 0.07 s、follow_turns 誤差 RMSE 0.590／0.593 m、near_stop 5/5、stop_go PASS；重新取得目標情境 NOT_COVERED，故未勾）
+- [ ] 評估濾波延遲、轉彎跟隨、近距停止與重新取得目標。（2026-10-27 PR #24：濾波延遲 0.07 s、follow_turns 誤差 RMSE 0.590／0.593 m、near_stop 5/5、stop_go PASS；重新取得目標情境 NOT_COVERED。2026-12-01：4 秒 UWB dropout 後於 0.053 秒重新取得，預設情境直線／轉彎誤差仍超標。）
 
 ## 階段 4：模式、安全與恢復（2026 年 12 月）
 

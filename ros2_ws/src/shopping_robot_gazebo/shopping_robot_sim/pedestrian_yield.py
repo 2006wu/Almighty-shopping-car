@@ -5,7 +5,7 @@ from .trajectory import tracking_velocity, trajectory_position
 
 
 class YieldingTrajectory:
-    """Pause while blocked; after 4 s retrace at most 1.2 m of the path."""
+    """Pause while blocked; after 4 s retrace a bounded part of the path."""
 
     def __init__(self):
         self.last = None
@@ -71,7 +71,8 @@ class YieldingTrajectory:
         if self.blocked:
             self.waited += dt
             if self.waited >= 4.0 and person['speed'] > 0 and not self.retreated:
-                self.retreat_until = max(person['start_delay'], self.elapsed-1.2/person['speed'])
+                retreat = person.get('retreat_distance', 1.2)/person['speed']
+                self.retreat_until = max(person['start_delay'], self.elapsed-retreat)
                 self.retreated = True
                 self.resume_at = (position, yaw, vx, vy)
             return 0.0, 0.0

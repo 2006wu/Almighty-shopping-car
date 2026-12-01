@@ -6,6 +6,7 @@ import pytest
 from shopping_robot_sim.pedestrian_yield import YieldingTrajectory
 from shopping_robot_sim.scenarios import load_scenario
 from shopping_robot_sim.trajectory import tracking_velocity
+from shopping_uwb_follow.person_path import path_position
 from test_scenarios import CONFIG
 
 
@@ -116,3 +117,19 @@ def test_crossing_exits_encounter_segment_and_dwell_is_valid():
     person = load_scenario(CONFIG, 'aisle_crossing')['pedestrians'][0]
     assert max(y for x, y in person['waypoints']) == 5.8
     assert person['pauses'] == [0, 0, 8, 8]
+
+
+def test_crossing_retreat_reaches_north_dwell_from_aisle_mouth():
+    person = load_scenario(CONFIG, 'aisle_crossing')['pedestrians'][0]
+    actor = YieldingTrajectory()
+    actor.elapsed = 48.59
+    actor.last = 50.
+    x, y = path_position(person, actor.elapsed, person['start_delay'])
+    assert (x, y) == pytest.approx((-.45, 3.023), abs=.01)
+    for i in range(1200):
+        t = 50.+i*.02
+        vx, vy = actor.velocity(person, t, (x, y), 0., (t, 0., 2.21))
+        assert math.hypot(vx, vy) <= person['speed']+1e-12
+        x, y = x+vx*.02, y+vy*.02
+        assert math.hypot(x, y-2.21) > .8
+    assert (x, y) == pytest.approx((-.45, 5.8), abs=.025)
