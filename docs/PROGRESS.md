@@ -1989,3 +1989,14 @@ c627756（Codex t77）修正：LOS 與 map TF 分離、`map_invalid_grace` 0.5 s
 - 限制：未重新執行 pytest、ROS、Docker、模擬或硬體驗收；分支結果依各分支既有紀錄，未查詢 GitHub PR 狀態。未提交或推送。
 - 下一步：優先解決動態行人互等及主線跟隨驗證；faster-follow 須先恢復貨架情境表現並完成安全回歸，再評估合併。
 - 審查驗證：待驗證。
+
+## 2026-12-01：定位導航防護、模擬行人退讓與驗證（進行中）
+
+- 已從 develop 7729cd1 建立 `codex/localization-navigation-validation`，先以 22b96f5 同步上一輪盤點到遠端；不合併 faster-follow 的速度與跟隨實驗。
+- 重用 faster-follow 的定位防護邏輯，補上無效／缺失資料拒絕、雷射時效及取樣時刻 TF、旋轉地圖原點、圓形命中距離與輸入檢查。AMCL 到達同時要求 covariance、雷射／地圖一致率及目標期間無 map→odom 大跳變；下一目標重新建立基準。缺少證據會 ABORTED，不會自動重定位或重試。
+- 額外行人持續受阻 4 秒後，沿原路徑倒退最多相當於 1.20 公尺的路徑時間；退讓掃掠沿用安全距離，退讓一次後等待原阻塞點清空。模擬真值仍只供行人演員及驗收，不進入機器人控制。這是情境版本變更，不能與舊場景直接當作同版控制器比較。
+- 修正 ROADMAP 中已完成卻未勾選的 Mac arm64 原生建置項目；不把既有圖形退出問題標為解決。
+- 沙盒外使用獨立 Compose 專案 `shopping-locnav-20261201`、測試容器 `shopping-locnav-runtime`、ROS_DOMAIN_ID=46；未發布主機連接埠，未停止其他專案容器。Humble／Fortress 原生 amd64 映像及 9 套件工作區建置完成；Nav2 子模組固定 dd063030b9c4bee8beee1af0c9f572870c41550b，19 套件及 110 項動態連結檢查通過。
+- 初輪容器 pytest 因掛載擁有者觸發 Git safe.directory 而有 4 項失敗；以單次命令限定 `/repo` 後，1321 項通過。另修正目標開始前的跳變基準並補測，最終結果待下方收尾更新。colcon 初輪 940 tests、0 errors、0 failures、5 skipped。
+- apt 預設場景 nav-check 6/6 PASS，真值終點誤差 0.137 m；六區定位、抵達故障注入及 fork 動態行人驗證仍在進行。完整量測保留於忽略版控的 `output/locnav-20261201/`。
+- 審查驗證：待驗證。

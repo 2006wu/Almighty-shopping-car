@@ -1,22 +1,25 @@
 import math
 import time
 import signal
+from collections import deque
 
 import rclpy
 from rclpy.signals import SignalHandlerOptions
 from rclpy.node import Node
 from rclpy.action import ActionClient
 from rclpy.clock import Clock, ClockType
-from rclpy.qos import QoSProfile, DurabilityPolicy
+from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
 from ament_index_python.packages import get_package_share_directory
 from std_msgs.msg import String, Empty
 from std_srvs.srv import Trigger
 from visualization_msgs.msg import Marker, MarkerArray
 from nav2_msgs.action import NavigateToPose
 from geometry_msgs.msg import PoseWithCovarianceStamped
+from nav_msgs.msg import OccupancyGrid
+from sensor_msgs.msg import LaserScan
 from .goal_tracker import GoalTracker, State
 from .zones import load_zones, lookup, arrived
-from .localization_health import amcl_healthy
+from .localization_health import amcl_healthy, MapOdomJumpMonitor, scan_map_agreement
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener, TransformException
 
@@ -39,6 +42,18 @@ class ZoneNavigator(Node):
         self.amcl_yaw_std = float(self.declare_parameter('arrival_max_yaw_std', 0.35).value)
         self.amcl_max_age = float(self.declare_parameter('arrival_max_amcl_age', 5.0).value)
         self.amcl_sample = None
+        self.jump_monitor = MapOdomJumpMonitor(
+            float(self.declare_parameter('arrival_max_map_odom_step', 0.3).value),
+            float(self.declare_parameter('arrival_max_map_odom_yaw_step', 0.3).value))
+        self.min_scan_agreement = float(self.declare_parameter('arrival_min_scan_agreement', 0.5).value)
+        if not math.isfinite(self.min_scan_agreement) or not 0 < self.min_scan_agreement <= 1:
+            raise ValueError('arrival_min_scan_agreement must be in (0, 1]')
+        self.map_msg = None
+        self.scans = deque(maxlen=5)
+        self.create_subscription(OccupancyGrid, '/map', self.on_map, QoSProfile(
+            depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
+        self.create_timer(0.2, self.sample_map_odom)
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.on_amcl, 10)
         self.client = ActionClient(self, NavigateToPose, '/navigate_to_pose')
         self.tracker = GoalTracker(self.declare_parameter('response_timeout', 5.0).value)
@@ -71,6 +86,68 @@ class ZoneNavigator(Node):
         stamp, covariance = self.amcl_sample
         return amcl_healthy(covariance, self.get_clock().now().nanoseconds/1e9-stamp,
                             self.amcl_xy_std, self.amcl_yaw_std, self.amcl_max_age)
+
+    def on_map(self, message):
+        self.map_msg = message
+
+    def on_scan(self, message):
+        self.scans.append(message)
+
+    def sample_map_odom(self):
+        now = self.get_clock().now()
+        try:
+            # AMCL publishes future-dated TF; query now rather than its latest stamp.
+            transform = self.pose_buffer.lookup_transform('map', 'odom', now)
+        except TransformException:
+            return False
+        age = (now.nanoseconds-Time.from_msg(transform.header.stamp).nanoseconds)/1e9
+        if not math.isfinite(age) or not 0 <= age <= self.arrival_max_age:
+            return False
+        try:
+            # Monitor discrete AMCL corrections, not interpolated future-dated TF.
+            # Availability/freshness was checked at now above.
+            transform = self.pose_buffer.lookup_transform('map', 'odom', Time())
+        except TransformException:
+            return False
+        t, q = transform.transform.translation, transform.transform.rotation
+        yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+        self.jump_monitor.update(t.x, t.y, yaw)
+        return True
+
+    def scan_agreement(self):
+        m = self.map_msg
+        if m is None or m.header.frame_id != 'map':
+            return None
+        now = self.get_clock().now().nanoseconds
+        # Scan callbacks can precede odometry TF by one tick; use the newest
+        # fresh scan with its own acquisition-time TF, never a latest-TF substitute.
+        for scan in reversed(self.scans):
+            stamp = Time.from_msg(scan.header.stamp)
+            age = (now-stamp.nanoseconds)/1e9
+            if (not scan.header.frame_id or stamp.nanoseconds <= 0
+                    or not math.isfinite(age) or not 0 <= age <= self.arrival_max_age):
+                continue
+            try:
+                transform = self.pose_buffer.lookup_transform('map', scan.header.frame_id, stamp)
+                break
+            except TransformException:
+                continue
+        else:
+            return None
+        t, q = transform.transform.translation, transform.transform.rotation
+        yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+        info, origin = m.info, m.info.origin
+        q = origin.orientation
+        if (not all(math.isfinite(v) for v in (q.x, q.y, q.z, q.w))
+                or abs(q.x) > 1e-6 or abs(q.y) > 1e-6
+                or abs(q.z*q.z+q.w*q.w-1) > 1e-3):
+            return None
+        origin_yaw = math.atan2(2*q.w*q.z, 1-2*q.z*q.z)
+        return scan_map_agreement(
+            m.data, info.width, info.height, info.resolution,
+            (origin.position.x, origin.position.y), (t.x, t.y, yaw), scan.ranges,
+            scan.angle_min, scan.angle_increment, scan.range_max,
+            range_min=scan.range_min, origin_yaw=origin_yaw)
 
     def publish_markers(self):
         markers = []
@@ -120,6 +197,8 @@ class ZoneNavigator(Node):
                 goal.pose.pose.orientation.z = math.sin(zone.yaw / 2)
                 goal.pose.pose.orientation.w = math.cos(zone.yaw / 2)
                 self.last_feedback = -float('inf')
+                self.sample_map_odom()
+                self.jump_monitor.reset()
                 self.send_count += 1
                 try:
                     future = self.client.send_goal_async(
@@ -212,6 +291,15 @@ class ZoneNavigator(Node):
                 if not self.localization_healthy():
                     arrival_valid = False
                     self.get_logger().warning('Cannot verify arrival: AMCL confidence missing, stale or excessive')
+                if self.require_amcl or self.amcl_sample is not None:
+                    tf_valid = self.sample_map_odom()
+                    agreement = self.scan_agreement()
+                    if (not tf_valid or self.jump_monitor.jumped or agreement is None
+                            or agreement < self.min_scan_agreement):
+                        arrival_valid = False
+                        self.get_logger().warning(
+                            f'Cannot verify arrival: map/odom fresh={tf_valid}, '
+                            f'jumped={self.jump_monitor.jumped}, scan/map agreement={agreement}')
                 if not arrival_valid:
                     self.get_logger().warning(
                         f'Nav2 success failed final pose/confidence verification: '
