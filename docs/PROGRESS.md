@@ -1977,3 +1977,15 @@ c627756（Codex t77）修正：LOS 與 map TF 分離、`map_invalid_grace` 0.5 s
 | Mac arm64 原生完整建置 | 待驗證 |
 | README 快速開始與單元測試 | 待驗證 |
 | 帶路模擬與文件索引 | 待驗證 |
+
+## 2026-12-01：未完成項目與分支盤點
+
+- 本次僅盤點文件與 Git；已執行 `git fetch origin --prune`。目前為 `develop`（7729cd1），與遠端一致，盤點前工作目錄乾淨。
+- 本機分支為 `develop`、`main`；遠端另有 `codex/faster-follow`、`hw/winter-microros`、`hw/winter-rosserial`，分別比 develop 多 26、2、3 筆提交，皆尚未合併。
+- 主線待辦：aisle_crossing 互等死鎖、AMCL 自信錯位的假抵達防護、跟隨重新取得情境與安全／恢復覆蓋、Mac 圖形退出異常及帶路耗時變異。Docker 子資料夾重整尚未做；checkout_queue 已排除、narrow_pass 低優先、ROS 套件分組決定不做。
+- `codex/faster-follow` 已有雷射／地圖一致率及 map→odom 跳變檢查，但防護開啟的綁架測試尚未完成；高速跟隨的貨架轉彎仍失敗。溫和接近三版實驗已由最新三筆 revert 撤回，旋轉脫困仍留在分支，不能視為完成驗收。
+- 兩條寒假硬體分支已改為 Nucleo-G431RB 且有韌體編譯紀錄；燒錄、串列、馬達與停止／重連皆待實機驗證，micro-ROS 尚有 RAM 餘裕限制。這些變更不在 develop。
+- 文件落差：develop 的 ROADMAP 仍未勾 Mac arm64 建置，PROGRESS 已有 10 月 27 日通過紀錄；不應將舊勾選直接當成未實作清單。
+- 限制：未重新執行 pytest、ROS、Docker、模擬或硬體驗收；分支結果依各分支既有紀錄，未查詢 GitHub PR 狀態。未提交或推送。
+- 下一步：優先解決動態行人互等及主線跟隨驗證；faster-follow 須先恢復貨架情境表現並完成安全回歸，再評估合併。
+- 審查驗證：待驗證。
