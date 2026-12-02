@@ -31,7 +31,11 @@ def test_each_real_source_disables_its_simulation(flags):
     context['fault_injection'] = 'false'
     actions = sim_actions()
     bridges = {a.name: a for a in actions if a.kind == 'Node' and hasattr(a, 'name')}
-    for kind in ('lidar', 'imu', 'base'):
+    lidar = bridges['lidar_bridge']
+    assert lidar.condition.kind == 'IfCondition'
+    assert resolve(lidar.condition.args[0], dict(context, simulate_lidar='true')) == (flags[0] == 'false')
+    assert lidar.parameters[0]['config_file'].endswith('/bridge_lidar.yaml')
+    for kind in ('imu', 'base'):
         bridge = bridges[kind+'_bridge']
         assert bridge.condition.kind == 'UnlessCondition'
         assert resolve(bridge.condition.args[0], context) == context['use_real_'+kind]
@@ -61,6 +65,19 @@ def test_each_real_source_disables_its_simulation(flags):
     mux = next(a for a in harness if a.kind == 'IncludeLaunchDescription' and a.args[0].endswith('/mode_mux.launch.py'))
     assert dict(mux.launch_arguments)['use_mux'] == 'true'
     assert dict(mux.launch_arguments)['initial_mode'] == 'idle'
+
+
+def test_simulation_can_disable_lidar_without_using_a_real_source():
+    actions = sim_actions()
+    declaration = next(a for a in actions if a.kind == 'DeclareLaunchArgument'
+                       and a.args[0] == 'simulate_lidar')
+    assert declaration.default_value == 'true'
+    lidar = next(a for a in actions if getattr(a, 'name', '') == 'lidar_bridge')
+    display = next(a for a in actions if a.kind == 'IncludeLaunchDescription'
+                   and a.args[0].endswith('/display.launch.py'))
+    context = {'simulate_lidar': 'false', 'use_real_lidar': 'false'}
+    assert not resolve(lidar.condition.args[0], context)
+    assert resolve(dict(display.launch_arguments)['simulate_lidar'], context) == 'false'
 
 
 @pytest.mark.parametrize('kind', ['lidar', 'imu', 'uwb', 'base'])

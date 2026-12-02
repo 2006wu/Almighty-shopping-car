@@ -8,6 +8,7 @@
   <xacro:property name="wheel_width" value="0.04"/>
   <xacro:arg name="anchor_count" default="3"/>
   <xacro:arg name="odom_source" default="ekf"/>
+  <xacro:arg name="simulate_lidar" default="true"/>
   <xacro:property name="anchor_0_x" value="0.0"/><xacro:property name="anchor_0_y" value="0.22"/>
   <xacro:property name="anchor_1_x" value="0.0"/><xacro:property name="anchor_1_y" value="-0.22"/>
   <xacro:property name="anchor_2_x" value="-0.25"/><xacro:property name="anchor_2_y" value="0.0"/>
@@ -40,11 +41,13 @@
   <xacro:frame name="uwb_anchor_0" x="${anchor_0_x}" y="${anchor_0_y}" z="0.12"/>
   <xacro:frame name="uwb_anchor_1" x="${anchor_1_x}" y="${anchor_1_y}" z="0.12"/>
   <xacro:if value="${int('$(arg anchor_count)') == 3}"><xacro:frame name="uwb_anchor_2" x="${anchor_2_x}" y="${anchor_2_y}" z="0.12"/></xacro:if>
-  <gazebo reference="laser_link">
-    <sensor name="lidar" type="gpu_lidar"><always_on>true</always_on><update_rate>10</update_rate><topic>scan</topic><ignition_frame_id>laser_link</ignition_frame_id>
-      <lidar><scan><horizontal><samples>720</samples><resolution>1</resolution><min_angle>-${pi}</min_angle><max_angle>${pi}</max_angle></horizontal></scan><range><min>0.12</min><max>12.0</max><resolution>0.01</resolution></range></lidar>
-    </sensor>
-  </gazebo>
+  <xacro:if value="$(arg simulate_lidar)">
+    <gazebo reference="laser_link">
+      <sensor name="lidar" type="gpu_lidar"><always_on>true</always_on><update_rate>10</update_rate><topic>scan</topic><ignition_frame_id>laser_link</ignition_frame_id>
+        <lidar><scan><horizontal><samples>720</samples><resolution>1</resolution><min_angle>-${pi}</min_angle><max_angle>${pi}</max_angle></horizontal></scan><range><min>0.12</min><max>12.0</max><resolution>0.01</resolution></range></lidar>
+      </sensor>
+    </gazebo>
+  </xacro:if>
   <gazebo reference="imu_link">
     <sensor name="imu" type="imu"><always_on>true</always_on><update_rate>50</update_rate><topic>imu</topic><ignition_frame_id>imu_link</ignition_frame_id>
       <!-- Six-axis IMU: yaw orientation is not an absolute heading measurement. -->

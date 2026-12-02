@@ -35,6 +35,7 @@ Usage: ./scripts/dev.sh COMMAND [ARGS...]
   comm-e2e-check          Check isolated XRCE simulation (injects motion/faults)
   comm-check              Check an isolated running comm-sim (injects motion/faults)
   sim [LAUNCH_ARGS...]     Headless simulation
+  base-test                Headless chassis simulation with wheel odometry and IMU
   mapping | slam [LAUNCH_ARGS...]    Simulation and online mapping
   guide | nav [LAUNCH_ARGS...]     Simulation, localization/mapping, Nav2, zones
   follow [LAUNCH_ARGS...]  Simulation, UWB estimator and enabled controller
@@ -140,6 +141,10 @@ EOF
   comm-sim) run ros2 launch shopping_mcu_bridge comm.launch.py standalone:=true "$@" ;;
   comm-check) run ros2 run shopping_mcu_bridge comm_check "$@" ;;
   sim) run xvfb-run -a -n 50 ros2 launch shopping_robot_gazebo sim.launch.py "$@" ;;
+  base-test)
+    [[ $# == 0 ]] || { echo 'No arguments expected' >&2; exit 2; }
+    run xvfb-run -a -n 50 ros2 launch shopping_robot_gazebo sim.launch.py simulate_lidar:=false
+    ;;
   mapping|slam) run xvfb-run -a -n 50 ros2 launch shopping_robot_bringup mapping.launch.py "$@" ;;
   guide|nav) run xvfb-run -a -n 50 ros2 launch shopping_robot_bringup guide.launch.py "$@" ;;
   follow) run xvfb-run -a -n 50 ros2 launch shopping_robot_bringup follow.launch.py "$@" ;;

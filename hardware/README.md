@@ -11,3 +11,5 @@
 軟體介面與驗證文件在 [docs/hardware/](../docs/hardware)。
 
 選用的獨立實機入門：[寒假 rosserial 底盤測試](winter_rosserial/README.md)（ROS 1 Noetic，不接入既有模擬）。
+
+同一分支也可用 `./scripts/dev.sh base-test` 單獨模擬底盤，觀察輪式里程計、IMU 與 EKF。模擬入口與本分支的實機接線及通訊流程分開，操作見 [模擬底盤測試](../docs/USAGE.md#單獨測試模擬底盤)。
