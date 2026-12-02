@@ -2,6 +2,35 @@
 
 回到 [README](../README.md)。
 
+## 單獨測試模擬底盤
+
+在提供 `base-test` 的分支工作目錄執行。首次使用時建置映像與底盤模擬需要的套件。
+
+```bash
+export COMPOSE_PROJECT_NAME=shopping-base-test ROS_DOMAIN_ID=45
+./scripts/dev.sh build
+./scripts/dev.sh colcon-build --packages-up-to shopping_robot_gazebo
+./scripts/dev.sh up
+./scripts/dev.sh base-test
+```
+
+此入口以 Fortress 啟動底盤、輪式里程計、IMU 及 EKF。可觀察 `/wheel_odom_noisy`、`/imu`、`/imu/with_covariance` 與融合後的 `/odom`。仍提供模擬時鐘、車體 TF 和真值里程計供量測。雷射、SLAM、Nav2 和 UWB 跟隨皆停用。
+
+從另一個終端機進入同一個模擬環境。下列指令會依序短暫前進、原地轉向並送出零速。
+
+```bash
+export COMPOSE_PROJECT_NAME=shopping-base-test ROS_DOMAIN_ID=45
+./scripts/dev.sh shell
+# Inside the compute container
+ros2 topic pub --times 20 -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.15}}'
+ros2 topic pub --times 20 -r 10 /cmd_vel geometry_msgs/msg/Twist '{angular: {z: 0.4}}'
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist '{}'
+ros2 topic echo --once /odom
+ros2 topic echo --once /imu
+```
+
+這是獨立的模擬測試，`/cmd_vel` 直接送給模擬底盤。一次只由一個來源發布速度。測試結束後先用 Ctrl-C 停止底盤模擬，再執行 `./scripts/dev.sh down`。
+
 ## 里程計來源與漂移比較
 
 `sim`／`mapping`／`guide`／`follow` 預設 `odom_source:=ekf`，由 robot_localization 40 Hz 融合有噪聲的輪速與 IMU 偏航角速度，發布 `/odom` 及唯一的 `odom → base_footprint`。六軸 IMU 不提供絕對航向；位置、航向仍會漂移。Nav2 velocity_smoother 與 SLAM 仍使用 `/odom`／`odom`。此次新增 apt 相依套件，需先重建 compute 映像與 colcon 建置。

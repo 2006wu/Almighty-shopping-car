@@ -1977,3 +1977,25 @@ c627756（Codex t77）修正：LOS 與 map TF 分離、`map_invalid_grace` 0.5 s
 | Mac arm64 原生完整建置 | 待驗證 |
 | README 快速開始與單元測試 | 待驗證 |
 | 帶路模擬與文件索引 | 待驗證 |
+
+## 2026-12-02：odom／IMU 模擬底盤測試分支
+
+從 `origin/develop` 的 `7729cd1` 建立本機 `codex/base-odom-imu`。在獨立工作目錄加入 `./scripts/dev.sh base-test`。此指令沿用 Fortress 及輪速／IMU EKF，關閉模擬雷射與 ROS 雷射橋接，並以預設純模擬場次啟動。測試只用 `/cmd_vel` 驅動模擬車，保留 `/odom`、`/imu`、輪速資料與真值里程計供比對。完整操作見 [操作手冊](USAGE.md#單獨測試模擬底盤)。
+
+- Humble／Fortress 隔離環境成功建置 3 個相關套件。驗證收到原始 IMU、含共變異數 IMU、加噪輪式里程計、EKF 里程計及真值里程計。`odom → base_footprint` 正常，ROS 與 Gazebo 都沒有雷射話題，未啟動 SLAM、Nav2 或 UWB 跟隨。
+- 前進真值／EKF 距離為 0.375／0.378 m，原地轉向真值／EKF 航向變化為 1.092／1.091 rad，送出零速後真值線速度及角速度均為零。主機 pytest 1286 項通過，YAML／XML／launch 語法與 xacro 靜態檢查通過，並確認 xacro 開關在預設模式保留雷射。
+- 證據保存在此工作目錄的 `output/base-odom-imu/`。後續可用同一入口比較不同速度下的輪速／IMU 與底盤反應。實機測試尚未執行。審查驗證：待驗證。
+
+### 分支清單
+
+| 分支 | 本次核對 |
+| --- | --- |
+| `main` | 里程碑分支，目前為初始版本。 |
+| `develop` | 整合基線，與遠端一致。 |
+| `codex/localization-navigation-validation` | 定位、導航與穿越驗證，較 `develop` 多 4 筆提交，PR #27 審查中。原工作目錄另有未提交的跟隨回歸。 |
+| `origin/codex/faster-follow` | 較早的 UWB 跟隨速度試驗，較 `develop` 多 26 筆提交。分支末端撤回數次未達標的調整，保留實驗紀錄。 |
+| `origin/hw/winter-microros` | STM32／ROS 2 Humble 串列馬達測試，較 `develop` 多 2 筆提交。 |
+| `origin/hw/winter-rosserial` | STM32／ROS 1 Noetic 串列馬達測試，較 `develop` 多 3 筆提交。 |
+| `codex/base-odom-imu` | 新的本機模擬底盤分支，修改保留於獨立工作目錄。 |
+
+兩條寒假分支現有版本都只測馬達命令與串列通訊，未發布 IMU 或里程計。這次分支盤點保留既有分支。
