@@ -2023,3 +2023,32 @@ c627756（Codex t77）修正：LOS 與 map TF 分離、`map_invalid_grace` 0.5 s
 | 啟用 encoder 暫時編譯 | 成功；RAM 22816 bytes、Flash 100432 bytes；版控維持關閉 | 待驗證 |
 | 既有 pytest 回歸 | 1284 passed、1 skipped | 待驗證 |
 | 燒錄／agent 連線／重連記憶體／實機馬達 | 未執行 | 待驗證 |
+
+## 2026-12-02：odom／IMU 模擬底盤測試分支
+
+從 `origin/develop` 的 `7729cd1` 建立本機 `codex/base-odom-imu`。在獨立工作目錄加入 `./scripts/dev.sh base-test`。此指令沿用 Fortress 及輪速／IMU EKF，關閉模擬雷射與 ROS 雷射橋接，並以預設純模擬場次啟動。測試只用 `/cmd_vel` 驅動模擬車，保留 `/odom`、`/imu`、輪速資料與真值里程計供比對。完整操作見 [操作手冊](USAGE.md#單獨測試模擬底盤)。
+
+- Humble／Fortress 隔離環境成功建置 3 個相關套件。驗證收到原始 IMU、含共變異數 IMU、加噪輪式里程計、EKF 里程計及真值里程計。`odom → base_footprint` 正常，ROS 與 Gazebo 都沒有雷射話題，未啟動 SLAM、Nav2 或 UWB 跟隨。
+- 前進真值／EKF 距離為 0.375／0.378 m，原地轉向真值／EKF 航向變化為 1.092／1.091 rad，送出零速後真值線速度及角速度均為零。主機 pytest 1286 項通過，YAML／XML／launch 語法與 xacro 靜態檢查通過，並確認 xacro 開關在預設模式保留雷射。
+- 證據保存在此工作目錄的 `output/base-odom-imu/`。後續可用同一入口比較不同速度下的輪速／IMU 與底盤反應。實機測試尚未執行。審查驗證：待驗證。
+
+### 分支清單
+
+| 分支 | 本次核對 |
+| --- | --- |
+| `main` | 里程碑分支，目前為初始版本。 |
+| `develop` | 整合基線，與遠端一致。 |
+| `codex/localization-navigation-validation` | 定位、導航與穿越驗證，較 `develop` 多 4 筆提交，PR #27 審查中。原工作目錄另有未提交的跟隨回歸。 |
+| `origin/codex/faster-follow` | 較早的 UWB 跟隨速度試驗，較 `develop` 多 26 筆提交。分支末端撤回數次未達標的調整，保留實驗紀錄。 |
+| `origin/hw/winter-microros` | STM32／ROS 2 Humble 串列馬達測試，較 `develop` 多 2 筆提交。 |
+| `origin/hw/winter-rosserial` | STM32／ROS 1 Noetic 串列馬達測試，較 `develop` 多 3 筆提交。 |
+| `codex/base-odom-imu` | 新的本機模擬底盤分支，修改保留於獨立工作目錄。 |
+
+兩條寒假分支現有版本都只測馬達命令與串列通訊，未發布 IMU 或里程計。這次分支盤點保留既有分支。
+
+## 2026-12-02：micro-ROS 寒假分支合入模擬底盤入口
+
+將 `codex/base-odom-imu` 合入 `hw/winter-microros`。保留本分支既有的 micro-ROS 通訊流程、韌體與硬體紀錄。使用 `./scripts/dev.sh base-test` 可在 Fortress 中單獨驗證底盤，不需開啟串列 agent 或連接裝置。
+
+- Humble／Fortress 成功建置 3 個底盤模擬套件。收到 `/odom`、`/imu` 與輪速資料，確認未發布 `/scan`、未啟動 SLAM、Nav2 或 UWB。前進真值／EKF 距離 0.377／0.383 m，轉向真值／EKF 航向變化 1.088／1.087 rad，送出零速後真值線速度與角速度皆為零。
+- pytest 1286 項及 YAML／XML／launch／xacro 檢查通過，驗證紀錄位於此工作目錄的 `output/base-odom-imu/`。實機通訊和馬達驗收依原硬體手冊，仍待有設備時執行。審查驗證：待驗證。
