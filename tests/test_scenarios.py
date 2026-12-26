@@ -50,6 +50,8 @@ def test_bad_names(name):
     lambda d: d['pedestrians'][0].update(radius=0),
     lambda d: d['pedestrians'][0].update(speed=-1),
     lambda d: d['pedestrians'][0].update(start_delay=float('inf')),
+    lambda d: d['pedestrians'][0].update(retreat_distance=0),
+    lambda d: d['pedestrians'][0].update(retreat_distance=float('inf')),
     lambda d: d['pedestrians'][0].update(pauses=[0]),
     lambda d: d['pedestrians'][0].update(pauses=[0, -1, 0, 0]),
     lambda d: d['pedestrians'][0].update(name='person'),

@@ -19,3 +19,5 @@ pedestrians:
   speed: 0.3
   radius: 0.25
   start_delay: 8
+  # Reach the north dwell from anywhere along the 2.8 m vertical leg.
+  retreat_distance: 3.0
