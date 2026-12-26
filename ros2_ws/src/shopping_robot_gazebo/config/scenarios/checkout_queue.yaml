@@ -2,7 +2,6 @@ robot_pose:
   x: 0
   y: 0
   yaw: 0
-person_path: person_path.yaml
 pedestrians:
 - name: ped_queue_a
   waypoints:

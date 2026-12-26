@@ -2,7 +2,6 @@ robot_pose:
   x: 0
   y: 0
   yaw: 1.5707963267948966
-person_path: person_path.yaml
 pedestrians:
 - name: ped_crossing
   waypoints:

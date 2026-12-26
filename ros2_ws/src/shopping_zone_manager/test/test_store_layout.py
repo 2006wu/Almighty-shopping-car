@@ -1,4 +1,4 @@
-"""Check goals and the complete person loop against actual SDF collisions."""
+"""Check goals and pedestrian scenarios against actual SDF collisions."""
 from pathlib import Path
 import math
 import xml.etree.ElementTree as ET
@@ -9,7 +9,6 @@ from shopping_zone_manager.zones import load_zones
 
 SRC = Path(__file__).resolve().parents[2]
 WORLD = ET.parse(SRC/'shopping_robot_gazebo/worlds/supermarket.sdf').getroot().find('world')
-PATH = yaml.safe_load((SRC/'shopping_robot_gazebo/config/person_path.yaml').read_text())
 
 
 def box(model):
@@ -23,7 +22,7 @@ def box(model):
     return pose, size
 
 
-OBSTACLES = [box(m) for m in WORLD.findall('model') if m.get('name') not in ('floor', 'person')]
+OBSTACLES = [box(m) for m in WORLD.findall('model') if m.get('name') != 'floor']
 FLOOR_POSE, FLOOR_SIZE = box(WORLD.find("model[@name='floor']"))
 
 
@@ -68,26 +67,6 @@ def test_spawn_pose_is_origin_and_free():
         assert_free(0.18+0.7*math.cos(angle), 0.7*math.sin(angle), 0.01)
 
 
-def test_entire_person_loop_and_initial_model_pose():
-    points = PATH['waypoints']
-    initial = list(map(float, WORLD.findtext("model[@name='person']/pose").split()))
-    assert points[0] == [1.5, 0.0]
-    assert points[1][0] > points[0][0] and points[1][1] == 0
-    # The disabled person must be outside the store and the lidar range.
-    assert abs(initial[0]-FLOOR_POSE[0]) > FLOOR_SIZE[0]/2+0.25
-    assert abs(initial[1]-FLOOR_POSE[1]) > FLOOR_SIZE[1]/2+0.25
-    assert math.hypot(*initial[:2])-0.25 > 12
-    assert PATH['speed'] > 0
-    # Sampling every <=2 cm checks connecting segments and the closing edge too.
-    for a, b in zip(points, points[1:]+points[:1]):
-        steps = max(1, math.ceil(math.dist(a, b)/0.02))
-        for i in range(steps+1):
-            t = i/steps
-            assert_free(a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]), 0.30)
-    for center in (-2.4, 0, 2.4):
-        assert any(x == center and 1 < y < 6 for x, y in points)
-
-
 def test_mapping_tour_and_connecting_segments_have_footprint_margin():
     import ast
     from shopping_zone_manager.tour_logic import load_tour
@@ -123,10 +102,10 @@ def test_all_scenario_segments_starts_and_people(name):
     ox, oy, _ = metadata['origin']
     assert ox < start['x'] < ox+width*metadata['resolution']
     assert oy < start['y'] < oy+height*metadata['resolution']
-    for path, radius in [(scenario['person_path'], .25), *[(p, p['radius']) for p in scenario['pedestrians']]]:
+    for path in scenario['pedestrians']:
         points = path['waypoints']
         for a, b in zip(points, points[1:]+points[:1]):
             steps = max(1, math.ceil(math.dist(a, b)/.02))
             for i in range(steps+1):
                 t = i/steps
-                assert_free(a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]), radius+.05)
+                assert_free(a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]), path['radius']+.05)

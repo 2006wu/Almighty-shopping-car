@@ -2,9 +2,9 @@
 
 清華大學動力機械系28級畢業專題項目
 
-本專案開發購物機器人的「引導購物」與「人物跟隨」功能。2006wu 負責 SLAM、Nav2 與跟隨；購物介面、商品辨識等其他子系統不在此骨架範圍。預計 2027 年 2 月才取得硬體，此前全部使用模擬。
+本專案開發購物機器人的 SLAM 建圖與定位、指定點導航及區域引導。2006wu 負責 SLAM 和 Nav2。購物介面、商品辨識等其他子系統不在此骨架範圍。預計 2027 年 2 月才取得硬體，此前全部使用模擬。
 
-使用 Ubuntu 22.04 容器、ROS 2 Humble、Gazebo Fortress（`ros_gz`）、slam_toolbox 與 Nav2。四輪滑移轉向車體約 0.60 × 0.50 公尺，包含 360 度雷射、IMU、輪式里程計及可調整的兩個或三個 UWB 錨點。容器使用主機原生架構，不指定 `--platform`：支援 Mac（Apple Silicon，arm64）的 Docker Desktop 與 Linux（amd64／arm64）的 Docker Engine。車載電腦不在本骨架範圍。
+使用 Ubuntu 22.04 容器、ROS 2 Humble、Gazebo Fortress（`ros_gz`）、slam_toolbox 與 Nav2。四輪滑移轉向車體約 0.60 × 0.50 公尺，包含 360 度雷射、IMU 與輪式里程計。容器使用主機原生架構，不指定 `--platform`：支援 Mac（Apple Silicon，arm64）的 Docker Desktop 與 Linux（amd64／arm64）的 Docker Engine。車載電腦不在本骨架範圍。
 
 目標展示為 **12 × 10 公尺的小型模擬商店**，配置恰好四排貨架、三條貨架間走道（各寬 1.6 公尺）、入口與結帳區，另有四個不對稱地標（端架、柱子、冷藏櫃、展示台），避免 SLAM 把相同的走道互相誤認。這是畢業專題的模擬展示場景。機器人出生姿態為世界座標 `(x, y, z, yaw) = (0, 0, 0.02, 0)`，朝向正 x；地面穩定後 base_footprint 接近 z = 0。以此初始原點建立 `odom`／`map`，六個區域目標使用與世界相同的平面座標，既有外部地圖須先對齊，不能直接套用。
 
@@ -14,7 +14,7 @@
 
 | 找什麼 | 從哪裡開始 |
 | --- | --- |
-| 模擬、建圖、定位、導航和跟隨 | [操作手冊](docs/USAGE.md) · [開發指令](scripts/dev.sh) |
+| 模擬、建圖、定位與導航 | [操作手冊](docs/USAGE.md) · [開發指令](scripts/dev.sh) |
 | ROS 2 套件與啟動配置 | [ros2_ws/src](ros2_ws/src) · [架構與設計索引](docs/README.md) |
 | 韌體與通訊模擬 | [模擬用戶端](firmware/sim_client/README.md) · [硬體規劃](hardware/README.md) |
 | Nav2 fork | [外部子模組宣告](.gitmodules) · [Nav2 操作與檢查](scripts/nav2/) |
@@ -26,7 +26,7 @@ GitHub Actions 在 `main` 和 `develop` 的 PR 與提交上執行離線測試，
 
 ## 選用角色容器
 
-預設維持 `compute`＋`display`。要驗證容器拆分，先執行 `./scripts/dev.sh build compute display`、`./scripts/dev.sh colcon-build`，再執行 `./scripts/dev.sh split-up guide headless:=true`；用 `split-status` 查看狀態、`split-logs navigation` 看日誌、`nav-check --case-timeout 180` 檢查導航，最後 `split-down`。也支援 `split-up follow`，沿用 `nav2_stack:=apt|auto|fork`。
+預設維持 `compute`＋`display`。要驗證容器拆分，先執行 `./scripts/dev.sh build compute display`、`./scripts/dev.sh colcon-build`，再執行 `./scripts/dev.sh split-up guide headless:=true`；用 `split-status` 查看狀態、`split-logs navigation` 看日誌、`nav-check --case-timeout 180` 檢查導航，最後 `split-down`。拆分模式也支援 `nav2_stack:=apt|auto|fork`。
 
 `split` 分別啟動 sim、localization、navigation、app 與既有 display；comm、record 另外明確選用。所有服務共用 compute 網路命名空間與 UDP-only DDS，適用 Mac arm64／Linux。`split-up` 會先停止同一專案的既有服務，避免重複控制節點；切換前先結束錄製工作。Mac 日常開發優先使用預設單容器模式，驗證拆分時保持 headless、暫不啟用額外 profiles。角色表、主題流向、限制與完整維護者驗收命令見 [容器操作說明](docs/design/CONTAINERS.md)。
 
@@ -60,7 +60,7 @@ set -gx VNC_PASSWORD myshop42
 ./scripts/dev.sh novnc
 ```
 
-開啟指令顯示的位址（預設為 <http://localhost:6080/vnc.html>），輸入相同 VNC 密碼。RViz 預設固定座標為 `odom`，純跟隨也可顯示；使用 Nav2 時請在 Global Options 將 Fixed Frame 切成 `map`。
+開啟指令顯示的位址（預設為 <http://localhost:6080/vnc.html>），輸入相同 VNC 密碼。導航用 RViz 預設固定座標為 `map`，地圖與 TF 就緒後即可定位並送出目標。
 
 若連接埠已有其他專案使用，修改根目錄 `.env` 的 `NOVNC_HOST_PORT` 與 `VNC_HOST_PORT`，例如 `6081`／`5970`，再執行 `dev.sh up`。`dev.sh` 從任何工作目錄都會載入這份檔案；服務啟動後，`dev.sh novnc` 顯示實際連接位址。Linux Bash 使用相同指令，將 `set -gx VNC_PASSWORD myshop42` 改為 `export VNC_PASSWORD=myshop42`。一般開發不需建置選用的 micro-ROS C client，只有 `comm-e2e-up` 才會啟用。
 
@@ -112,7 +112,22 @@ ros2 run shopping_zone_manager map_tour --ros-args -p use_sim_time:=true -p map_
 ros2 run shopping_zone_manager localization_check --ros-args -p use_sim_time:=true -p report_file:=/tmp/localization_check.json
 ```
 
-巡航、定位檢查、`goto`、`/shopping/goto_zone`、跟隨與鍵盤控制必須互斥操作；尚無模式管理器或速度仲裁。`map → odom` 在每次啟動時只由所選 slam_toolbox 或 AMCL 發布。定位用解析度、雷射上限及座標框架與 mapper 一致；單獨的 slam_toolbox launch 保留 `map_start_at_dock: true`；情境 bringup 則以選定起點的 `map_start_pose` 覆寫定位起點（[Humble 實作](https://github.com/SteveMacenski/slam_toolbox/blob/humble/src/slam_toolbox_common.cpp)）。AMCL 由情境初始化節點發布選定的世界／標準地圖起點（default 為 `(0,0,0)`），檢查工具的 `publish_initial_pose` 可在移動前再次發布相同起點。本次未調整控制器與規劃器，也尚未執行這套巡航及兩種離線定位的 ROS／Gazebo 驗收。
+巡航、定位檢查、`goto`、`/shopping/goto_zone`、直接 action 與鍵盤控制須逐一操作。`map → odom` 在每次啟動時只由所選 slam_toolbox 或 AMCL 發布。定位用解析度、雷射上限及座標框架與 mapper 一致；單獨的 slam_toolbox launch 保留 `map_start_at_dock: true`；情境 bringup 則以選定起點的 `map_start_pose` 覆寫定位起點（[Humble 實作](https://github.com/SteveMacenski/slam_toolbox/blob/humble/src/slam_toolbox_common.cpp)）。AMCL 由情境初始化節點發布選定的世界／標準地圖起點（default 為 `(0,0,0)`），檢查工具的 `publish_initial_pose` 可在移動前再次發布相同起點。本次未調整控制器與規劃器，也尚未執行這套巡航及兩種離線定位的 ROS／Gazebo 驗收。
+
+### 指定地圖目標
+
+啟動 `./scripts/dev.sh guide` 後，等 `/mode_manager/state` 顯示 `GUIDE` 且 RViz 已顯示地圖。用 RViz 的 **Nav2 Goal** 在地圖上點選位置並拖曳終點朝向。程式介面使用 `/navigate_to_pose`（`nav2_msgs/action/NavigateToPose`），傳入 `map` 框架的 `PoseStamped`，由同一個 action 回報進度、結果並處理取消。在已載入 ROS 環境的運算容器可送出以下目標：
+
+```bash
+ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+  '{pose: {header: {frame_id: map}, pose: {position: {x: 1.0, y: 0.0}, orientation: {w: 1.0}}}}' --feedback
+```
+
+請一次操作一個目標來源。直接用 RViz 或 action 送出的目標由原客戶端取消；區域捷徑由 `dev.sh cancel` 取消。需要立即停車時使用 `./scripts/dev.sh estop`，恢復前先 `reset` 再選擇 `mode guide`。
+
+需要以已存地圖定位時，可用 `slam_mode:=localization` 載入 slam_toolbox 位姿圖，或用 `slam_mode:=map_server` 載入格網並由 AMCL 定位。預設 `guide slam_mode:=mapping` 保留 slam_toolbox 線上建圖。
+
+### 區域捷徑
 
 使用前述 `guide` 流程，等終端機出現 `Managed nodes are active` 後，再從另一個終端機送出目標：
 
@@ -151,20 +166,11 @@ ros2 run shopping_zone_manager localization_check --ros-args -p use_sim_time:=tr
 ./scripts/dev.sh nav-check --tolerance-check --max-final-error 0.35
 ```
 
-檢查工具會實際移動模擬機器人，請先結束既有導航，保持常駐節點閒置，並互斥使用鍵盤、跟隨與其他導航客戶端。工具使用同一套區域節點程式，但不重複建立指令訂閱與取消服務，依序檢查未知區域不送 action、不可達目標（`unreachable goal`）遭 `ABORTED`／`REJECTED`、遠端目標有至少 0.15 公尺進展後取消、取消後 2 秒內收到 `CANCELED` 且新鮮 `/odom` 速度接近零（各平面分量低於 0.02）、有效目標成功，以及第二個目標回覆 `BUSY`。最後印出 PASS／FAIL 表，任何失敗皆回傳非零；無法取消舊目標時停止後續案例。不可達目標使用 map 座標 `(50, 50)`，Smac2D 容許值讀取安裝的 `shopping_robot_navigation/config/nav2_params.yaml`；送出前從安裝的 `supermarket.sdf` 牆面盒體取得商店外框，並讀取 `/global_costmap/costmap`，確認目標距離兩個外框皆超過「容許值＋1 公尺」。成本地圖外框涵蓋所有格子，因此也保證距離每個自由格子超過此門檻；缺少成本地圖、座標框架或幾何假設不符時回報失敗，不送出此目標。單項等待保留 `--case-timeout`（預設 120 秒），逾時後要求取消。這是待容器實測的工具，離線測試不代表模擬驗收。
+檢查工具會實際移動模擬機器人，請先結束既有導航，保持常駐節點閒置，並互斥使用鍵盤與其他導航客戶端。工具使用同一套區域節點程式，但不重複建立指令訂閱與取消服務，依序檢查未知區域不送 action、不可達目標（`unreachable goal`）遭 `ABORTED`／`REJECTED`、遠端目標有至少 0.15 公尺進展後取消、取消後 2 秒內收到 `CANCELED` 且新鮮 `/odom` 速度接近零（各平面分量低於 0.02）、有效目標成功，以及第二個目標回覆 `BUSY`。最後印出 PASS／FAIL 表，任何失敗皆回傳非零；無法取消舊目標時停止後續案例。不可達目標使用 map 座標 `(50, 50)`，Smac2D 容許值讀取安裝的 `shopping_robot_navigation/config/nav2_params.yaml`；送出前從安裝的 `supermarket.sdf` 牆面盒體取得商店外框，並讀取 `/global_costmap/costmap`，確認目標距離兩個外框皆超過「容許值＋1 公尺」。成本地圖外框涵蓋所有格子，因此也保證距離每個自由格子超過此門檻；缺少成本地圖、座標框架或幾何假設不符時回報失敗，不送出此目標。單項等待保留 `--case-timeout`（預設 120 秒），逾時後要求取消。這是待容器實測的工具，離線測試不代表模擬驗收。
 
 `--tolerance-check` 預設關閉，啟用後增加第六項 `zone tolerance`：送出一個正常區域目標，須收到 `SUCCEEDED`，再於 5 秒內取得結果之後接收的新鮮 `/odom`，計算與區域座標的平面距離。`--max-final-error` 預設 0.35 公尺，超標即失敗；PASS 與超標 FAIL 的表格都列出實測誤差與門檻，用來檢查共用 Smac2D 0.8 公尺容許值是否使導覽提早停止。此量測直接將 odom 與 map 座標比較，僅適用模擬初始原點與朝向對齊且漂移可忽略的情況；不補償 AMCL／SLAM 的 map→odom 修正，不能當作一般定位精度驗收。
 
-停止其他移動流程後測試 UWB 跟隨（包含建圖與 Nav2 繞行）：
-
-```fish
-./scripts/dev.sh follow
-```
-
-`sim.launch.py`、`mapping.launch.py` 與 `guide.launch.py` 預設 `person:=false`：人物停放在店外 `(20, 20)`，不啟動路徑節點，避免人物碰撞幾何寫入地圖或擋住導航。需要動態障礙測試時可明確啟用，例如 `ros2 launch shopping_robot_bringup guide.launch.py person:=true`。`follow.launch.py` 預設 `slam_mode:=mapping`、`map:=`（空值）、`route_around:=true`，會啟動 slam_toolbox 與 Nav2，但不啟動區域導航節點。使用已存地圖時，與引導模式相同，可設 `slam_mode:=localization map:=/maps/store`（slam_toolbox 序列化地圖）或 `slam_mode:=map_server map:=/maps/store.yaml`（AMCL）。例如 `ros2 launch shopping_robot_bringup follow.launch.py route_around:=false` 可恢復原本直接跟隨控制，節點不建立動作客戶端；launch 仍會啟動導航服務。`follow.launch.py` 固定傳入 `person:=true`，人物路徑從出生點正前方約 1.5 公尺的 `(1.5, 0)` 開始，首段沿前方橫向通道向 +x 移動。
-
-人物是本機圓柱幾何模型，不需連線下載 Fuel 素材。路徑唯一來源為 `shopping_robot_gazebo/config/person_path.yaml`；模擬人物與 UWB 使用相同模擬時間插值。人物會循環走過三條走道；測試直接解析 SDF 碰撞盒，驗證區域有 0.55 公尺淨空、人物整條路徑有 0.30 公尺淨空。`uwb_follow.yaml` 可調整噪聲、偏差、NLOS、掉包及錨點陣列；兩錨點實驗須同時縮短 `anchor_x/anchor_y`，並將車體 xacro 的 `anchor_count` 改成 2 或以 xacro 參數產生相符模型。錨點移位時也需同步修改 xacro 的錨點屬性。這是平面測距模型，尚未模擬高度差與完整無線電傳播。
-
+動態障礙測試可用 `guide scenario:=aisle_crossing` 等情境。標準建圖採用沒有行人的 `default` 情境。
 
 ## 更多操作說明
 

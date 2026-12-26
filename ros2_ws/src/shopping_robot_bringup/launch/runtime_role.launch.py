@@ -13,12 +13,10 @@ def include(package, filename, args):
 
 def start(context):
     role = LaunchConfiguration('role').perform(context)
-    mode = LaunchConfiguration('mode').perform(context)
     common = {name: LaunchConfiguration(name) for name in (
         'odom_source', 'headless', 'nav2_stack', 'slam_mode', 'map',
-        'fault_injection', 'fault_schedule', 'route_around', 'person', 'mcu_transport')}
-    common.update(use_sim_time='true', use_mux='true',
-                  rpp_desired_speed='0.5' if mode == 'follow' else '0.4')
+        'fault_injection', 'fault_schedule', 'mcu_transport')}
+    common.update(use_sim_time='true', use_mux='true')
     if role == 'localization':
         return [include('shopping_robot_gazebo', 'sim.launch.py', {
             **common, 'start_sim': 'false', 'start_localization': 'true'}),
@@ -27,20 +25,18 @@ def start(context):
     if role == 'navigation':
         return [include('shopping_robot_navigation', 'navigation.launch.py', {
             **common, 'start_localization': 'false', 'start_navigation': 'true'})]
-    return [include('shopping_robot_bringup', mode+'.launch.py', {
+    return [include('shopping_robot_bringup', 'guide.launch.py', {
         **common, 'start_sim': str(role == 'sim').lower(),
-        'start_uwb_sim': str(role == 'sim').lower(),
         'start_navigation': 'false', 'start_app': str(role == 'app').lower(),
         'start_sim_localization': 'false', 'start_nav_localization': 'false',
-        'initial_mode': mode, 'mcu_comm': str(role == 'sim').lower()})]
+        'initial_mode': 'guide', 'mcu_comm': str(role == 'sim').lower()})]
 
 
 def generate_launch_description():
     defaults = {'odom_source': 'ekf', 'headless': 'true', 'nav2_stack': 'auto',
                 'slam_mode': 'mapping', 'map': '', 'fault_injection': 'false',
-                'mcu_transport': 'sim_ros', 'fault_schedule': '[]', 'route_around': 'true', 'person': 'false'}
+                'mcu_transport': 'sim_ros', 'fault_schedule': '[]'}
     return LaunchDescription([
         DeclareLaunchArgument('role', choices=['sim', 'localization', 'navigation', 'app']),
-        DeclareLaunchArgument('mode', default_value='guide', choices=['guide', 'follow']),
         *[DeclareLaunchArgument(name, default_value=value) for name, value in defaults.items()],
         OpaqueFunction(function=start)])

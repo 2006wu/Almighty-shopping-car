@@ -4,7 +4,7 @@ import math
 
 
 ZERO = (0.0, 0.0)
-ALLOWED = {'IDLE': (), 'GUIDE': ('nav',), 'FOLLOW': ('follow',),
+ALLOWED = {'IDLE': (), 'GUIDE': ('nav',),
            'TELEOP': ('teleop',), 'ESTOP': ()}
 
 
@@ -22,24 +22,20 @@ class ModeManager:
             return ()
         if target not in ALLOWED:
             raise ValueError('Unknown mode')
-        effects = []
-        if self.state in ('GUIDE', 'FOLLOW') or self.pending in ('GUIDE', 'FOLLOW'):
-            effects.append('cancel_nav_goals')
-        effects.append('disable_follow')
+        cancel_navigation = self.state == 'GUIDE' or self.pending == 'GUIDE'
         self.pending = None if target == 'ESTOP' else target
         self.state = 'ESTOP' if target == 'ESTOP' else 'IDLE'
         self.zero_pending = True
-        return tuple(effects)
+        return ('cancel_nav_goals',) if cancel_navigation else ()
 
     def step(self, effects_complete=True):
         # Every request requires a complete stopped output tick before activation.
         if self.zero_pending:
             self.zero_pending = False
-            return ()
+            return
         if self.pending is None or not effects_complete:
-            return ()
+            return
         self.state, self.pending = self.pending, None
-        return ('enable_follow',) if self.state == 'FOLLOW' else ()
 
 
 @dataclass(frozen=True)
@@ -53,9 +49,9 @@ class VelocityMux:
     def __init__(self, timeouts=None, priorities=None, max_linear=0.6,
                  max_angular=1.2, zero_period=0.2, allow_reverse=False):
         self.timeouts = dict(timeouts or {'safety_stop': 0.5, 'teleop': 0.5,
-                                        'follow': 0.3, 'nav': 0.5})
+                                        'nav': 0.5})
         self.priorities = dict(priorities or {'safety_stop': 100, 'teleop': 30,
-                                            'follow': 20, 'nav': 10})
+                                            'nav': 10})
         if set(self.timeouts) != set(self.priorities):
             raise ValueError('Every input needs a timeout and priority')
         if any(not math.isfinite(v) or v <= 0 for v in

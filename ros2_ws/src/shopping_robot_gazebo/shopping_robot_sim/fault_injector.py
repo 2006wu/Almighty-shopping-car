@@ -8,8 +8,7 @@ import rclpy
 from rclpy.signals import SignalHandlerOptions
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
-from std_msgs.msg import String, Float32MultiArray
-from geometry_msgs.msg import PointStamped
+from std_msgs.msg import String
 from sensor_msgs.msg import LaserScan
 from nav_msgs.msg import Odometry
 import yaml
@@ -28,8 +27,6 @@ class FaultInjector(Node):
         self.previous = None
         self.publishers_by_stream = {}
         for stream, kind, topic, qos in (
-                ('ranges', Float32MultiArray, '/uwb/ranges', 10),
-                ('target', PointStamped, '/uwb/target', 10),
                 ('scan', LaserScan, '/scan', qos_profile_sensor_data),
                 ('odom', Odometry, '/odom', 10)):
             self.publishers_by_stream[stream] = self.create_publisher(kind, topic, qos)

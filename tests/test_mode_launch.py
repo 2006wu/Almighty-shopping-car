@@ -54,25 +54,7 @@ def load(relative):
     return env
 
 
-def test_follow_requires_mux_and_separate_guarded_navigation_input():
-    enabled = 'true'
-    actions = load('shopping_robot_bringup/launch/follow.launch.py')['generate_launch_description']()
-    context = {'use_mux': enabled}
-    follow = next(a for a in actions if a.kind == 'Node' and a.executable == 'follow_controller_node')
-    parameters = follow.parameters[-1]
-    declaration = next(a for a in actions if a.kind == 'DeclareLaunchArgument' and a.args[0] == 'use_mux')
-    assert declaration.choices == ['true']
-    assert parameters['enabled'] is False
-    assert resolve(parameters['observed_cmd_vel_topic'].args[0], context) == (
-        '/cmd_vel/nav' if enabled == 'true' else '/cmd_vel')
-    assert resolve(follow.remappings[0][1], context) == (
-        '/cmd_vel/follow' if enabled == 'true' else '/cmd_vel')
-    navigation = next(a for a in actions if a.kind == 'IncludeLaunchDescription'
-                      and a.args[0].endswith('/shopping_robot_navigation/launch/navigation.launch.py'))
-    assert resolve(dict(navigation.launch_arguments)['use_mux'], context) == enabled
-
-
-@pytest.mark.parametrize('name', ['guide', 'follow'])
+@pytest.mark.parametrize('name', ['guide'])
 @pytest.mark.parametrize('stack', ['apt', 'fork', 'auto'])
 def test_scenarios_preserve_nav2_and_optional_mcu_wiring(name, stack):
     actions = load(f'shopping_robot_bringup/launch/{name}.launch.py')['generate_launch_description']()
@@ -94,12 +76,7 @@ def test_scenarios_preserve_nav2_and_optional_mcu_wiring(name, stack):
     assert comm.condition.kind == 'IfCondition'
     assert comm.condition.args[0].name == 'mcu_comm'
     assert resolve(dict(comm.launch_arguments)['use_sim_time'], context) == 'true'
-    if name == 'follow':
-        bridge = next(a for a in actions if a.kind == 'Node' and
-                      getattr(a, 'name', '') == 'person_pose_bridge')
-        assert bridge.parameters[0]['config_file'].endswith('/config/bridge_person.yaml')
-        uwb = next(a for a in actions if a.kind == 'Node' and a.executable == 'uwb_sim_node')
-        assert uwb.parameters[1]['person_path'].name == 'scenario_person_path'
+
 
 
 @pytest.mark.parametrize('enabled', ['true', 'false'])
@@ -140,7 +117,7 @@ def test_slam_localization_uses_scenario_pose_only_when_supplied(spawn, tmp_path
         assert 'map_start_at_dock' not in parameters
 
 
-@pytest.mark.parametrize('name, initial', [('guide', 'guide'), ('follow', 'follow'), ('mode_mux', 'idle')])
+@pytest.mark.parametrize('name, initial', [('guide', 'guide'), ('mode_mux', 'idle')])
 def test_launch_defaults_and_manager_inclusion(name, initial):
     actions = load(f'shopping_robot_bringup/launch/{name}.launch.py')['generate_launch_description']()
     declarations = {a.args[0]: a.default_value for a in actions if a.kind == 'DeclareLaunchArgument'}
@@ -187,7 +164,7 @@ def test_safety_chain_has_no_final_velocity_bypass(guard, collision):
     assert all(a.kind == 'DeclareLaunchArgument' for a in actions[:first_node])
 
 
-@pytest.mark.parametrize('name', ['guide', 'follow'])
+@pytest.mark.parametrize('name', ['guide'])
 @pytest.mark.parametrize('stack', ['apt', 'fork', 'auto'])
 @pytest.mark.parametrize('guard,collision', [
     ('true', 'false'), ('true', 'true'), ('false', 'false'), ('false', 'true')])
@@ -197,10 +174,9 @@ def test_stack_selection_and_safety_arguments_are_forwarded_together(name, stack
     expected = {'mcu_comm', 'fault_injection', 'fault_schedule', 'use_sim_time',
                 'obstacle_guard', 'collision_monitor', 'use_mux', 'initial_mode',
                 'odom_source', 'headless', 'nav2_stack', 'slam_mode', 'map', 'scenario',
-                'route_around' if name == 'follow' else 'person',
                 # Container-split role switches.
                 'start_sim', 'start_navigation', 'start_app', 'start_nav_localization',
-                'start_sim_localization', 'mcu_transport'} | ({'start_uwb_sim'} if name == 'follow' else {'pedestrian_yield'})
+                'start_sim_localization', 'mcu_transport', 'pedestrian_yield'}
     assert set(declarations) == expected
     assert declarations['nav2_stack'].default_value == 'auto'
     assert set(declarations['nav2_stack'].choices) == {'apt', 'fork', 'auto'}
@@ -220,24 +196,6 @@ def test_stack_selection_and_safety_arguments_are_forwarded_together(name, stack
     for key in ('odom_source', 'headless', 'fault_injection', 'fault_schedule', 'use_sim_time'):
         assert resolve(includes['sim.launch.py'][key], context) == context[key]
     assert resolve(includes['comm.launch.py']['use_sim_time'], context) == 'false'
-    if name == 'follow':
-        assert includes['mode_mux.launch.py']['manage_follow'] == 'true'
-    else:
-        assert resolve(includes['sim.launch.py']['person'], context) == context['person']
-
-
-def test_follow_has_navigation_catchup_headroom_with_guide_default_preserved(monkeypatch):
-    monkeypatch.delenv('AMENT_PREFIX_PATH', raising=False)
-    actions = load('shopping_robot_bringup/launch/follow.launch.py')['generate_launch_description']()
-    navigation = next(a for a in actions if a.kind == 'IncludeLaunchDescription'
-                      and a.args[0].endswith('/shopping_robot_navigation/launch/navigation.launch.py'))
-    assert dict(navigation.launch_arguments)['rpp_desired_speed'] == '0.5'
-    start = load('shopping_robot_navigation/launch/navigation.launch.py')['start']
-    base = dict(use_mux='true', slam_mode='mapping', map='', nav2_stack='apt')
-    guide = start(base)[-1].actions[-1]
-    assert isinstance(dict(guide.launch_arguments)['params_file'], str)
-    follow = start({**base, 'rpp_desired_speed': '0.5'})[-1].actions[-1]
-    assert dict(follow.launch_arguments)['params_file'].param_rewrites == {'desired_linear_vel': '0.5'}
 
 
 @pytest.mark.parametrize('speed', ['0', '-0.1', '0.6', 'nan', 'inf', 'invalid'])

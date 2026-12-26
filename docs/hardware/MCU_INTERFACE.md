@@ -25,7 +25,7 @@
 | `/mcu/sim/active` | 僅模擬標記 | `std_msgs/msg/Bool` | 1 | reliable／1／transient_local | bool／none |
 | `/mode_manager/request` | PC 本機 | `std_msgs/msg/String` | 事件 | reliable／10／volatile | enum／none |
 
-`/cmd_vel` 的唯一發布者仍是既有 `cmd_vel_watchdog`；MCU／serial bridge 只訂閱，不得再加一個速度發布者。測試命令必須送 `/cmd_vel/teleop`，並經 `/mode_manager/request` 選用 teleop。Nav2、follow、teleop 依模式互斥。通訊 launch 不更動任何 Gazebo、EKF topic 或 TF，也不發布 `/odom`。
+`/cmd_vel` 的唯一發布者仍是既有 `cmd_vel_watchdog`；MCU／serial bridge 只訂閱，不得再加一個速度發布者。測試命令必須送 `/cmd_vel/teleop`，並經 `/mode_manager/request` 選用 teleop。Nav2、teleop 依模式互斥。通訊 launch 不更動任何 Gazebo、EKF topic 或 TF，也不發布 `/odom`。
 
 輪序固定為 `front_left_joint, rear_left_joint, front_right_joint, rear_right_joint`。JointState 的 position、velocity 各四筆，effort 留空；encoder ticks 依相同順序、帶正負號、從開機起累計，4096 ticks/rev 是模擬設定，實際 encoder 倍頻與減速比待確認。JointState 的位置已換算為輸出輪 rad，不能把原始 tick 直接填入。Int64MultiArray 的 layout 留空，順序由本規格定義；重啟後歸零，PC 必須處理不連續。
 
@@ -47,7 +47,7 @@
 
 ## 訊息與注入範例
 
-以下僅用於獨立的 `dev.sh comm-sim`，不要同時開 Gazebo、follow 或 guide：
+以下僅用於獨立的 `dev.sh comm-sim`，不要同時開 Gazebo 或 guide：
 
 ```bash
 ros2 topic echo /mcu/wheel_state --qos-reliability best_effort

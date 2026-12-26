@@ -20,19 +20,17 @@ def keys(value, required, optional=()):
         raise ValueError(f'Expected fields {required}, optional {optional}')
 
 
-def validate_path(path, static=False):
+def validate_path(path):
     keys(path, ('speed', 'waypoints'), ('pauses',))
-    speed = number(path['speed'], 0)
+    number(path['speed'], 0)
     points = path['waypoints']
-    if not isinstance(points, list) or len(points) < (1 if static else 2):
+    if not isinstance(points, list) or not points:
         raise ValueError('Not enough waypoints')
     for point in points:
         if not isinstance(point, list) or len(point) != 2:
             raise ValueError('Expected [x, y] waypoint')
         for value in point:
             number(value)
-    if not static and (speed <= 0 or not any(p != points[0] for p in points)):
-        raise ValueError('Person path requires positive speed and length')
     pauses = path.get('pauses', [0]*len(points))
     if not isinstance(pauses, list) or len(pauses) != len(points):
         raise ValueError('One pause duration required per waypoint')
@@ -47,17 +45,11 @@ def load_scenario(config, name):
         raise ValueError('Invalid scenario name')
     with (config/'scenarios'/f'{name}.yaml').open(encoding='utf-8') as stream:
         data = yaml.safe_load(stream)
-    keys(data, ('robot_pose', 'person_path'), ('pedestrians',))
+    keys(data, ('robot_pose',), ('pedestrians',))
     pose = data['robot_pose']
     keys(pose, ('x', 'y', 'yaw'))
     for value in pose.values():
         number(value)
-    path = data['person_path']
-    if isinstance(path, str):
-        if path != 'person_path.yaml':
-            raise ValueError('Only the canonical person_path.yaml reference is allowed')
-        path = yaml.safe_load((config/path).read_text(encoding='utf-8'))
-    validate_path(path)
     people = data.get('pedestrians', [])
     if not isinstance(people, list):
         raise ValueError('pedestrians must be a list')
@@ -68,11 +60,11 @@ def load_scenario(config, name):
         if not isinstance(name_value, str) or not re.fullmatch(r'ped_[a-z0-9_]+', name_value) or name_value in names:
             raise ValueError('Expected unique ped_ model name')
         names.add(name_value)
-        validate_path({k: person[k] for k in ('waypoints', 'speed', 'pauses') if k in person}, static=True)
+        validate_path({k: person[k] for k in ('waypoints', 'speed', 'pauses') if k in person})
         if not 0 < number(person['radius']) <= 0.5:
             raise ValueError('Pedestrian radius must be in (0, 0.5]')
         number(person['start_delay'], 0)
-    return dict(robot_pose=pose, person_path=path, pedestrians=people)
+    return dict(robot_pose=pose, pedestrians=people)
 
 
 def generate_world(world_file, scenario):

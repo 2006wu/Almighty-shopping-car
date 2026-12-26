@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise an already running opt-in follow simulation; never publish velocity."""
+"""Exercise an already running opt-in navigation simulation; never publish velocity."""
 import argparse
 import json
 from pathlib import Path
@@ -15,7 +15,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--motion-timeout', type=float, default=90.0,
                         help='Wall seconds allowed to find baseline/recovery motion')
-    parser.add_argument('--suite', choices=['follow', 'obstacle'], default='follow')
     args = parser.parse_args()
     import rclpy
     from rclpy.node import Node
@@ -95,11 +94,7 @@ def main():
             raise RuntimeError('Clear existing faults before running the check')
         owns_faults = True
         print('Fault | Result | cmd stop (s) | truth stop (s) | thresholds / reason', flush=True)
-        faults = (('lidar_front:0.9', 'lidar_front:0.2', 'lidar_drop', 'lidar_freeze')
-                  if args.suite == 'obstacle' else
-                  ('uwb_stale', 'uwb_dropout:6.0', 'uwb_noise:0.5',
-                   'lidar_drop', 'lidar_freeze', 'odom_freeze', 'lidar_front:0.2'))
-        for fault in faults:
+        for fault in ('lidar_front:0.9', 'lidar_front:0.2', 'lidar_drop', 'lidar_freeze'):
             translation_only = fault == 'lidar_front:0.9'
             if not wait(lambda: motion(translation_only), args.motion_timeout):
                 results.append(False)
@@ -120,7 +115,7 @@ def main():
                         for k, v in samples.items()}
             ok, cmd, gt, reason = evaluate_trial(
                 during['cmd'], during['truth'], baseline['cmd'], baseline['truth'],
-                recovery['cmd'], recovery['truth'], start, end, noise=fault.startswith('uwb_noise'))
+                recovery['cmd'], recovery['truth'], start, end)
             if fault == 'lidar_front:0.9':
                 observed = [g for g in guard_samples if start <= g['t'] <= end]
                 slow = [g for g in observed if g['state'] == 'SLOW' and 0 < g['scale'] < 0.95]

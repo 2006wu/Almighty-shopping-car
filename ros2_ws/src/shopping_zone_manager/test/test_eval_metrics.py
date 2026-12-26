@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from shopping_zone_manager.eval_metrics import (
-    clearance_metrics, follow_metrics, load_store_boxes, navigation_metrics,
-    state_metrics, stop_metrics, summary,
+    clearance_metrics, load_store_boxes, navigation_metrics,
+    stop_metrics, summary,
 )
 from shopping_zone_manager.eval_report import evaluate_log, load_log, main, markdown_report
 
@@ -63,10 +63,6 @@ def test_empty_inputs_are_explicitly_undefined():
     assert navigation_metrics([episode(samples=[])])['episodes'][0]['duration'] is None
     assert clearance_metrics([], [])['minimum'] is None
     assert clearance_metrics([pose(0)], [])['minimum'] is None
-    follow = follow_metrics([])
-    assert follow['rmse'] is follow['time_fraction_in_band'] is None
-    assert follow['too_close_count'] == 0
-    assert state_metrics([])['lost_count'] == 0
     assert stop_metrics([], [], [])['count'] == 0
 
 
@@ -123,35 +119,6 @@ def test_store_loader_rejects_unsupported_layout(tmp_path, change):
         load_store_boxes(path)
 
 
-def test_follow_sample_errors_and_time_weighting():
-    result = follow_metrics([dict(t=0, distance=0.5), dict(t=1, distance=1),
-                             dict(t=4, distance=1.5)])
-    assert result['mean_error'] == 0
-    assert result['mean_absolute_error'] == pytest.approx(1/3)
-    assert result['rmse'] == pytest.approx(math.sqrt(1/6))
-    assert result['p95_absolute_error'] == 0.5
-    assert result['time_fraction_in_band'] == 0.75
-    assert result['too_close_count'] == 1
-    assert result['too_close_duration'] == 1
-
-
-def test_follow_band_boundaries_close_runs_and_terminal_sample():
-    rows = [dict(t=t, distance=d) for t, d in [(0, 0.6), (2, 0.5), (3, 1.2), (4, 0.6)]]
-    result = follow_metrics(rows)
-    assert result['too_close_count'] == 2
-    assert result['too_close_duration'] == 3
-    assert result['time_fraction_in_band'] == 0.25
-    assert follow_metrics([dict(t=4, distance=1)])['time_fraction_in_band'] is None
-
-
-def test_state_reacquisition_counts_pending_and_repeated_lost():
-    states = ['LOST', 'LOST', 'OBSTACLE_STOP', 'FOLLOWING', 'FOLLOWING', 'LOST', 'IDLE']
-    result = state_metrics([dict(t=t, state=s) for t, s in enumerate(states)])
-    assert result == dict(lost_count=2, reacquire_count=1, pending_lost_count=1,
-                          reacquire_time=dict(count=1, mean=3, median=3, p95=3, max=3))
-    assert state_metrics([dict(t=0, state='FOLLOWING')])['reacquire_count'] == 0
-
-
 def test_stop_requires_both_linear_and_angular_and_ignores_earlier_samples():
     triggers = [dict(t=1, event='estop'), dict(t=3, event='timeout')]
     cmd = [speed(0), speed(1, angular=0.2), speed(1.2), speed(4, linear=0.1)]
@@ -175,21 +142,13 @@ def test_stop_exact_trigger_zero_and_custom_thresholds():
 
 
 @pytest.mark.parametrize('times', [[2, 1], [1, 1]])
-@pytest.mark.parametrize('metric', ['navigation', 'clearance', 'follow', 'state', 'trigger', 'cmd', 'odom'])
+@pytest.mark.parametrize('metric', ['navigation', 'clearance', 'trigger', 'cmd', 'odom'])
 def test_reject_unsorted_or_duplicate_timestamps(times, metric):
     with pytest.raises(ValueError):
         if metric == 'navigation':
             navigation_metrics([episode(samples=[pose(t) for t in times])])
         elif metric == 'clearance':
             clearance_metrics([pose(t) for t in times], [])
-        elif metric == 'follow':
-            follow_metrics([dict(t=t, distance=1) for t in times])
-        elif metric == 'state':
-            state_metrics([dict(t=t, state='LOST') for t in times])
-        elif metric == 'trigger':
-            stop_metrics([dict(t=t) for t in times], [], [])
-        elif metric == 'cmd':
-            stop_metrics([], [speed(t) for t in times], [])
         else:
             stop_metrics([], [], [speed(t) for t in times])
 
@@ -200,8 +159,6 @@ def test_nonfinite_data_rejected_in_all_numeric_streams(bad):
              lambda: navigation_metrics([episode(samples=[pose(0, yaw=bad)])]),
              lambda: clearance_metrics([pose(0, person_x=bad, person_y=0)], []),
              lambda: clearance_metrics([pose(0)], [(0, 0, bad, 1)]),
-             lambda: follow_metrics([dict(t=0, distance=bad)]),
-             lambda: state_metrics([dict(t=bad, state='LOST')]),
              lambda: stop_metrics([dict(t=bad)], [], []),
              lambda: stop_metrics([], [speed(0, angular=bad)], []),
              lambda: stop_metrics([], [], [speed(0, linear=bad)])]
@@ -214,9 +171,6 @@ def test_nonfinite_data_rejected_in_all_numeric_streams(bad):
     lambda: clearance_metrics([], [], width=0),
     lambda: clearance_metrics([], [(2, 0, 1, 1)]),
     lambda: clearance_metrics([pose(0, person_x=1)], []),
-    lambda: follow_metrics([], band=-1),
-    lambda: follow_metrics([dict(t=0, distance=-1)]),
-    lambda: state_metrics([dict(t=0, state='')]),
     lambda: stop_metrics([], [], [], linear_threshold=0),
     lambda: navigation_metrics([episode(success='false')]),
 ])
@@ -229,10 +183,8 @@ def log_rows():
     return [dict(type='navigation', t=0, episode='trip', success=True, goal_x=3, goal_y=4,
                  goal_yaw=0, x=0, y=0, yaw=0),
             dict(type='pose', t=0, x=0, y=0, yaw=0, person_x=1, person_y=0),
-            dict(type='distance', t=0, distance=1), dict(type='state', t=0, state='LOST'),
             dict(type='trigger', t=0, event='estop'), dict(type='cmd', t=0.2, linear=0, angular=0),
             dict(type='odom', t=0.6, linear=0, angular=0),
-            dict(type='state', t=1, state='FOLLOWING'),
             dict(type='navigation', t=5, episode='trip', success=True, goal_x=3, goal_y=4,
                  goal_yaw=0, x=3, y=4, yaw=0)]
 
@@ -256,10 +208,9 @@ def test_loader_and_cli_write_equivalent_strict_json_and_markdown(tmp_path, exte
     assert result['navigation']['success_rate'] == 1
     assert result['navigation']['episodes'][0]['path_length'] == 5
     assert result['clearance']['person_min'] == pytest.approx(0.45)
-    assert result['states']['reacquire_time']['mean'] == 1
     assert result['stop']['commanded']['max'] == 0.2
     assert result['stop']['measured']['max'] == 0.6
-    assert result['parameters']['target'] == 1
+    assert result['parameters']['length'] == 0.6
     markdown = (tmp_path/'summary.md').read_text()
     assert 'navigation.success_rate | 1.0' in markdown
     assert '無資料' in markdown
@@ -267,9 +218,7 @@ def test_loader_and_cli_write_equivalent_strict_json_and_markdown(tmp_path, exte
 
 
 @pytest.mark.parametrize('rows', [
-    [dict(type='distance', t=2, distance=1), dict(type='distance', t=1, distance=1)],
     [dict(type='bogus', t=0)],
-    [dict(type='distance', t=0, distance='NaN')],
     [dict(type='pose', t=0, x=0, y=0)],
     [dict(type='trigger', t=0)],
     [dict(type='navigation', t=0, episode='a', success='maybe')],

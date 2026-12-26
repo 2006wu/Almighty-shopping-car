@@ -23,7 +23,6 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument('use_mux', default_value='true', choices=['true']),
         DeclareLaunchArgument('initial_mode', default_value='idle'),
-        DeclareLaunchArgument('manage_follow', default_value='false'),
         DeclareLaunchArgument('obstacle_guard', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('collision_monitor', default_value='false', choices=['true', 'false']),
         Node(package='shopping_zone_manager', executable='obstacle_guard',
@@ -42,8 +41,7 @@ def generate_launch_description():
              output='screen'),
         Node(package='shopping_zone_manager', executable='cmd_vel_mux',
              condition=IfCondition(LaunchConfiguration('use_mux')),
-             parameters=[parameters, {'initial_mode': LaunchConfiguration('initial_mode'),
-                                      'manage_follow': ParameterValue(LaunchConfiguration('manage_follow'), value_type=bool)}], output='screen'),
+             parameters=[parameters, {'initial_mode': LaunchConfiguration('initial_mode')}], output='screen'),
         Node(package='shopping_zone_manager', executable='cmd_vel_watchdog',
              condition=IfCondition(LaunchConfiguration('use_mux')),
              parameters=[parameters], remappings=[('/cmd_vel_mux/output', watchdog_input)], output='screen')])

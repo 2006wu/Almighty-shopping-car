@@ -44,7 +44,7 @@ def stop_latency(samples, start, end, deadline, max_gap=0.25):
 
 
 def evaluate_trial(command, truth, baseline_command, baseline_truth,
-                   recovery_command, recovery_truth, start, end, noise=False):
+                   recovery_command, recovery_truth, start, end):
     """Never pass an already stopped robot, missing telemetry or absent recovery."""
     streams = (command, truth, baseline_command, baseline_truth,
                recovery_command, recovery_truth)
@@ -56,12 +56,6 @@ def evaluate_trial(command, truth, baseline_command, baseline_truth,
     if not all(any(moving(s) for s in stream)
                for stream in (recovery_command, recovery_truth)):
         return False, None, None, 'no recovery motion'
-    if noise:
-        covered = all(stream[0].time <= start+0.25 and stream[-1].time >= end-0.25
-                      and all(b.time-a.time <= 0.25 for a, b in zip(stream, stream[1:]))
-                      for stream in (command, truth))
-        bounded = all(abs(s.linear) <= 0.51 and abs(s.angular) <= 1.01 for s in command)
-        return covered and bounded, None, None, 'noise: command limits and telemetry coverage'
     cmd = stop_latency(command, start, end, 0.8)
     gt = stop_latency(truth, start, end, 1.5)
     return cmd is not None and gt is not None, cmd, gt, 'cmd<=0.8s truth<=1.5s; hold>=0.3s'

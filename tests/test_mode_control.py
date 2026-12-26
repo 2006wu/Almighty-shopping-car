@@ -11,35 +11,32 @@ from shopping_zone_manager.mode_control import (
 def activate(manager, mode):
     effects = manager.request(mode)
     assert manager.state in ('IDLE', 'ESTOP')
-    assert manager.step() == ()
+    manager.step()
     assert manager.state in ('IDLE', 'ESTOP')
-    entered = manager.step()
-    return effects, entered
+    manager.step()
+    return effects
 
 
 def test_restart_and_mode_permissions():
     manager, mux = ModeManager(), VelocityMux()
-    for source in ('nav', 'follow', 'teleop'):
+    for source in ('nav', 'teleop'):
         mux.receive(source, 0.4, 0.1, 0)
     assert manager.state == 'IDLE'
     assert mux.select(manager.state, 0).velocity == ZERO
     assert mux.select('GUIDE', 0).source == 'nav'
-    assert mux.select('FOLLOW', 0).source == 'follow'
     assert mux.select('TELEOP', 0).source == 'teleop'
-    activate(manager, 'follow')
     assert ModeManager().state == 'IDLE'
 
 
 def test_zero_step_effects_and_transition_gate():
     manager = ModeManager()
-    assert activate(manager, 'guide') == (('disable_follow',), ())
+    assert activate(manager, 'guide') == ()
     assert manager.state == 'GUIDE'
-    assert manager.request('follow') == ('cancel_nav_goals', 'disable_follow')
+    assert manager.request('teleop') == ('cancel_nav_goals',)
     for _ in range(5):
-        assert manager.step(False) == () and manager.state == 'IDLE'
-    assert manager.step() == ('enable_follow',)
-    assert manager.state == 'FOLLOW'
-    assert activate(manager, 'teleop') == (('cancel_nav_goals', 'disable_follow'), ())
+        manager.step(False)
+        assert manager.state == 'IDLE'
+    manager.step()
     assert manager.state == 'TELEOP'
     activate(manager, 'idle')
     assert manager.state == 'IDLE'
@@ -47,9 +44,9 @@ def test_zero_step_effects_and_transition_gate():
 
 def test_pending_transition_replaced_and_estop_latched():
     manager = ModeManager()
-    manager.request('follow')
+    manager.request('guide')
     assert 'cancel_nav_goals' in manager.request('estop')
-    for mode in ('guide', 'follow', 'teleop', 'idle'):
+    for mode in ('guide', 'teleop', 'idle'):
         assert manager.request(mode) == ()
         manager.step()
         assert manager.state == 'ESTOP'
@@ -64,11 +61,8 @@ def test_pending_transition_replaced_and_estop_latched():
 def test_priority_expiry_and_no_cached_inputs_after_clear():
     mux = VelocityMux()
     mux.receive('nav', 0.3, 0, 0)
-    mux.receive('follow', 0.2, 0, 0)
-    assert mux.select('FOLLOW', 0.29).source == 'follow'
-    assert mux.select('FOLLOW', 0.3).velocity == ZERO
     assert mux.select('GUIDE', 0.3).source == 'nav'
-    assert mux.select('FOLLOW', 0.5).velocity == ZERO
+    assert mux.select('GUIDE', 0.5).velocity == ZERO
     mux.receive('nav', 0.4, 0, 1)
     mux.receive('safety_stop', 9, 9, 1)
     assert mux.select('GUIDE', 1).source == 'safety_stop'
@@ -143,15 +137,3 @@ def test_linear_stop_bypasses_ramp_during_in_place_turn():
     limiter.step((0.6, 1.2), 0)
     limiter.step((0.6, 1.2), 0.1)
     assert limiter.step((0.0, 1.2), 0.15)[0] == 0.0
-
-
-def test_follow_requires_guarded_relay_even_after_its_command_expires():
-    mux = VelocityMux()
-    mux.receive('nav', 0.5, 0.8, 0)
-    assert mux.select('FOLLOW', 0).velocity == ZERO
-    mux.receive('follow', 0, 0.075, 0)
-    assert mux.select('FOLLOW', 0.1).velocity == (0, 0.075)
-    # An alive Nav2 publisher must never bypass a crashed/stalled safety guard.
-    mux.receive('nav', 0.5, 0.8, 0.31)
-    assert mux.select('FOLLOW', 0.31).velocity == ZERO
-    assert mux.select('GUIDE', 0.31).velocity == (0.5, 0.8)

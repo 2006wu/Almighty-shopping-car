@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 
 from .eval_repro import json_text, rounded
-from .eval_metrics import (clearance_metrics, finite, follow_metrics, load_store_boxes,
-                           navigation_metrics, state_metrics, stop_metrics)
+from .eval_metrics import (clearance_metrics, finite, load_store_boxes,
+                           navigation_metrics, stop_metrics)
 
 
 def load_log(path):
@@ -33,11 +33,10 @@ def load_log(path):
     return rows
 
 
-def evaluate_log(rows, boxes, *, target=1.0, band=0.2, too_close=0.6,
-                 length=0.6, width=0.5, person_radius=0.25,
+def evaluate_log(rows, boxes, *, length=0.6, width=0.5, person_radius=0.25,
                  linear_threshold=0.02, angular_threshold=0.05):
     """Split typed log rows into independent validated metric streams."""
-    streams = {name: [] for name in ('pose', 'distance', 'state', 'cmd', 'odom', 'trigger')}
+    streams = {name: [] for name in ('pose', 'cmd', 'odom', 'trigger')}
     episodes = {}
     previous = -float('inf')
     for row in rows:
@@ -70,15 +69,13 @@ def evaluate_log(rows, boxes, *, target=1.0, band=0.2, too_close=0.6,
             streams[kind].append(cleaned)
         else:
             raise ValueError(f'Unknown record type: {kind}')
-    parameters = dict(target=target, band=band, too_close=too_close, length=length,
+    parameters = dict(length=length,
                       width=width, person_radius=person_radius,
                       linear_threshold=linear_threshold, angular_threshold=angular_threshold)
     # Metric functions validate even parameters unused by an empty stream.
     result = dict(
         navigation=navigation_metrics(episodes.values()),
         clearance=clearance_metrics(streams['pose'], boxes, length, width, person_radius),
-        follow=follow_metrics(streams['distance'], target, band, too_close),
-        states=state_metrics(streams['state']),
         stop=stop_metrics(streams['trigger'], streams['cmd'], streams['odom'],
                           linear_threshold, angular_threshold))
     result['parameters'] = {key: finite(value) for key, value in parameters.items()}
@@ -114,15 +111,14 @@ def main(argv=None):
     parser.add_argument('log', type=Path)
     parser.add_argument('--world', type=Path, required=True, help='Source supermarket.sdf path')
     parser.add_argument('--output', type=Path, required=True, help='Output prefix (.json and .md)')
-    for name, default in [('target', 1.0), ('band', 0.2), ('too-close', 0.6),
-                          ('length', 0.6), ('width', 0.5), ('person-radius', 0.25),
+    for name, default in [('length', 0.6), ('width', 0.5), ('person-radius', 0.25),
                           ('linear-threshold', 0.02), ('angular-threshold', 0.05)]:
         parser.add_argument('--'+name, type=float, default=default)
     args = parser.parse_args(argv)
     try:
         report = evaluate_log(load_log(args.log), load_store_boxes(args.world),
                               **{name: rounded(getattr(args, name)) for name in
-                                 ('target', 'band', 'too_close', 'length', 'width',
+                                 ('length', 'width',
                                   'person_radius', 'linear_threshold', 'angular_threshold')})
         report['source'] = dict(log=str(args.log), world=str(args.world))
         report = rounded(report)

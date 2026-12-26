@@ -17,7 +17,7 @@ from .scenarios import generate_world, load_scenario
 
 def prepare_scenario(context):
     # Parent bringup resolves once; the included sim inherits these exact files.
-    if context.launch_configurations.get('scenario_person_path'):
+    if context.launch_configurations.get('scenario_file'):
         return []
     share = Path(get_package_share_directory('shopping_robot_gazebo'))
     name = LaunchConfiguration('scenario').perform(context)
@@ -25,18 +25,13 @@ def prepare_scenario(context):
     world = context.launch_configurations.get('world', str(share/'worlds/supermarket.sdf'))
     content = generate_world(world, scenario)
     directory = Path(tempfile.mkdtemp(prefix='shopping-scenario-'))
-    path = share/'config/person_path.yaml'
-    if name != 'default':
-        path = directory/'person_path.yaml'
-        path.write_text(yaml.safe_dump(scenario['person_path']), encoding='utf-8')
     world_path = directory/'world.sdf'
     world_path.write_text(content, encoding='utf-8')
     scenario_path = directory/'scenario.yaml'
     scenario_path.write_text(yaml.safe_dump(scenario), encoding='utf-8')
     pose = scenario['robot_pose']
     state = [float(pose['x']), float(pose['y']), 0.0, 0.0, 0.0, float(pose['yaw'])]+[0.0]*9
-    actions = [SetLaunchConfiguration('scenario_person_path', str(path)),
-               SetLaunchConfiguration('scenario_world', str(world_path)),
+    actions = [SetLaunchConfiguration('scenario_world', str(world_path)),
                SetLaunchConfiguration('scenario_file', str(scenario_path)),
                SetLaunchConfiguration('scenario_initial_state', json.dumps(state))]
     actions += [SetLaunchConfiguration('spawn_'+key, str(value)) for key, value in pose.items()]

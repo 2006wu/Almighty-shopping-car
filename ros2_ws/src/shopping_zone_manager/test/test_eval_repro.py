@@ -42,7 +42,7 @@ def test_manifest_metadata_and_git_fallback(monkeypatch):
     git = module.git_provenance()
     assert git == dict(commit='unknown', dirty='unknown', submodule_commit='unknown')
     result = module.build_manifest(['/clock', '/clock', '/odom'], 10,
-                                   [('scenario', 'follow'), ('scenario', 'guide')],
+                                   [('scenario', 'aisle_crossing'), ('scenario', 'guide')],
                                    '2026-10-24T00:00:00+00:00', git)
     assert result['topics'] == ['/clock', '/odom']
     assert result['metadata'] == {'scenario': 'guide'}
@@ -76,7 +76,7 @@ def test_canonicalisation_rounding_provenance_and_diff():
 
 def test_aggregation_counts_statistics_verdicts_and_warnings():
     manifest = dict(git={'commit': 'abc'}, metadata={'scenario': 'guide', 'nav2_stack': 'stock'})
-    other = dict(git={'commit': 'def'}, metadata={'scenario': 'follow', 'nav2_stack': 'fork'})
+    other = dict(git={'commit': 'def'}, metadata={'scenario': 'aisle_crossing', 'nav2_stack': 'fork'})
     runs = [('a', dict(metric=1, missing=None, verdict='PASS', flag=True), manifest),
             ('b', dict(metric=3, verdict='fail'), other),
             ('c', dict(metric=None, verdict=True), None)]
@@ -115,7 +115,7 @@ def test_summary_cli_files_and_validation(tmp_path):
 
 def test_verify_reconverts_in_temp_with_stored_settings_and_no_writes(tmp_path):
     report = dict(source={'world': '/world.sdf', 'log': '/original'},
-                  parameters={'target': 1.2, 'too_close': 0.5}, metric={'mean': 2.0})
+                  parameters={'length': 1.2, 'width': 0.5}, metric={'mean': 2.0})
     stored = tmp_path/'report.json'
     stored.write_text(json.dumps(report))
     (tmp_path/'observations.jsonl.meta.json').write_text(json.dumps(dict(
@@ -129,7 +129,7 @@ def test_verify_reconverts_in_temp_with_stored_settings_and_no_writes(tmp_path):
         assert arguments[arguments.index('--max-skew')+1] == '0.1'
         Path(arguments[arguments.index('--output')+1]).write_text('')
     def evaluate(arguments):
-        assert arguments[-4:] == ['--target', '1.2', '--too-close', '0.5']
+        assert arguments[-4:] == ['--length', '1.2', '--width', '0.5']
         output = Path(arguments[arguments.index('--output')+1]+'.json')
         output.write_text(json.dumps(dict(report, source={'log': 'temp'})))
     original = stored.read_bytes()
@@ -207,10 +207,10 @@ def test_high_precision_parameters_reproduce_with_real_evaluator(tmp_path):
     from shopping_zone_manager.eval_report import main as evaluate
     world = repo_root()/'ros2_ws/src/shopping_robot_gazebo/worlds/supermarket.sdf'
     log = tmp_path/'observations.jsonl'
-    payload = '{"type":"distance","t":0,"distance":1.8}\n'
+    payload = '{"type":"pose","t":0,"x":1.8,"y":0,"yaw":0}\n'
     log.write_text(payload)
     assert evaluate([str(log), '--world', str(world), '--output', str(tmp_path/'report'),
-                     '--target', '1.123456789123']) == 0
+                     '--length', '1.123456789123']) == 0
     (tmp_path/'observations.jsonl.meta.json').write_text('{"max_skew": 0.15}')
     def convert(arguments):
         Path(arguments[arguments.index('--output')+1]).write_text(payload)

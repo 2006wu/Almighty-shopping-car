@@ -40,7 +40,6 @@ def generate_launch_description():
         DeclareLaunchArgument('fault_injection', default_value='false'),
         DeclareLaunchArgument('fault_schedule', default_value='[]'),
         DeclareLaunchArgument('headless', default_value='true'),
-        DeclareLaunchArgument('person', default_value='false'),
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument('odom_source', default_value='ekf', choices=['ekf', 'ground_truth']),
         OpaqueFunction(function=validate_sources),
@@ -65,7 +64,7 @@ def generate_launch_description():
             Node(package='ros_gz_bridge', executable='parameter_bridge', name='truth_odom_bridge', remappings=[('/odom', output('/odom'))],
                  condition=LaunchConfigurationEquals('odom_source', 'ground_truth'),
                  parameters=[{'config_file': share+'/config/bridge_ground_truth.yaml', 'use_sim_time': time}], output='screen'),
-            Node(package='shopping_uwb_follow', executable='wheel_odom_noise',
+            Node(package='shopping_robot_gazebo', executable='wheel_odom_noise',
                  condition=LaunchConfigurationEquals('odom_source', 'ekf'),
                  parameters=[{'use_sim_time': time,
                               'simulate_wheel': ParameterValue(PythonExpression(["'", LaunchConfiguration('use_real_base'), "'.lower() != 'true'"]), value_type=bool),
@@ -76,11 +75,9 @@ def generate_launch_description():
                  condition=LaunchConfigurationEquals('odom_source', 'ekf'),
                  parameters=[share+'/config/ekf.yaml', {'use_sim_time': time, 'initial_state': ParameterValue(LaunchConfiguration('scenario_initial_state'))}],
                  remappings=[('odometry/filtered', output('/odom'))], output='screen'),
-            Node(package='shopping_uwb_follow', executable='odom_drift_monitor',
+            Node(package='shopping_robot_gazebo', executable='odom_drift_monitor',
                  parameters=[{'use_sim_time': time}], output='screen'),
         ]),
         GroupAction(condition=IfCondition(LaunchConfiguration('start_sim')), actions=[
             Node(package='tf2_ros', executable='static_transform_publisher', condition=LaunchConfigurationEquals('odom_source', 'ground_truth'), arguments=['0', '0', '0', '0', '0', '0', 'odom', 'sim_world'], parameters=[{'use_sim_time': time}]),
-            Node(package='ros_gz_bridge', executable='parameter_bridge', name='person_pose_service_bridge', condition=IfCondition(LaunchConfiguration('person')), arguments=['/world/supermarket/set_pose@ros_gz_interfaces/srv/SetEntityPose'], parameters=[{'use_sim_time': time}], output='screen'),
-            Node(package='shopping_uwb_follow', executable='person_path_node', condition=IfCondition(LaunchConfiguration('person')), parameters=[{'use_sim_time': time, 'person_path': LaunchConfiguration('scenario_person_path')}], output='screen')
         ])])
