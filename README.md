@@ -20,6 +20,10 @@
 | Nav2 fork | [外部子模組宣告](.gitmodules) · [Nav2 操作與檢查](scripts/nav2/) |
 | 容器與測試 | [Compose 容器設定](docker/) · [測試入口](scripts/run_unit_tests.sh) |
 
+## 驗證
+
+GitHub Actions 在 `main` 和 `develop` 的 PR 與提交上執行離線測試，包含固定模擬場景的設定、程式邏輯與 xacro 展開。需要私有 Nav2 子模組的檢查，可在已初始化子模組的本機環境執行。Gazebo 整合驗證請依 [操作手冊](docs/USAGE.md) 準備模擬環境。
+
 ## 選用角色容器
 
 預設維持 `compute`＋`display`。要驗證容器拆分，先執行 `./scripts/dev.sh build compute display`、`./scripts/dev.sh colcon-build`，再執行 `./scripts/dev.sh split-up guide headless:=true`；用 `split-status` 查看狀態、`split-logs navigation` 看日誌、`nav-check --case-timeout 180` 檢查導航，最後 `split-down`。也支援 `split-up follow`，沿用 `nav2_stack:=apt|auto|fork`。
