@@ -6,7 +6,7 @@ Panels:
 Visualization Manager:
   Class: ''
   Global Options:
-    Fixed Frame: odom
+    Fixed Frame: map
     Background Color: 48; 48; 48
   Displays:
     - Class: rviz_default_plugins/RobotModel
@@ -30,10 +30,6 @@ Visualization Manager:
       Name: Zones
       Enabled: true
       Marker Topic: {Value: /shopping/zone_markers, Durability Policy: Transient Local}
-    - Class: rviz_default_plugins/MarkerArray
-      Name: UWB
-      Enabled: true
-      Marker Topic: {Value: /uwb/markers}
   Tools:
     - {Class: rviz_default_plugins/Interact}
     - {Class: rviz_default_plugins/MoveCamera}

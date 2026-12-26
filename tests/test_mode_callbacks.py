@@ -21,7 +21,7 @@ def make_class(filename, name):
     clock = NS(now=0.0)
     env = dict(time=NS(monotonic=lambda: clock.now), Twist=twist,
                String=lambda **kw: NS(**kw), Bool=lambda **kw: NS(**kw),
-               SetBool=NS(Request=lambda **kw: NS(**kw)), ZERO=(0.0, 0.0),
+               ZERO=(0.0, 0.0),
                CancelGoal=NS(Request=lambda: NS(), Response=NS(ERROR_NONE=0)))
     exec(compile(ast.Module(body=[cls], type_ignores=[]), filename, 'exec'), env)
     return env[name], clock
@@ -35,13 +35,11 @@ def make_mux_node():
     cls, clock = make_class('mode_manager_node.py', 'ModeMuxNode')
     node = cls.__new__(cls)
     node.manager, node.mux, node.limiter = ModeManager(), VelocityMux(), VelocityLimiter()
-    node.manage_follow = True
-    node.output, node.active, node.state, node.follow_enable = (Mock() for _ in range(4))
-    node.follow_client, node.cancel_client = Mock(), Mock()
-    node.follow_client.service_is_ready.return_value = False
+    node.output, node.active, node.state = (Mock() for _ in range(3))
+    node.cancel_client = Mock()
     node.cancel_client.service_is_ready.return_value = False
-    node.follow_future = node.cancel_future = None
-    node.follow_disabled = node.cancel_done = False
+    node.cancel_future = None
+    node.cancel_done = False
     node.nav_active = False
     node.nav_statuses = {}
     node.cancel_wait = set()
@@ -56,20 +54,13 @@ def assert_zero(node):
     assert cmd.linear.x == cmd.angular.z == 0.0
 
 
-def test_transition_waits_for_disable_cancel_terminal_status_and_nav_drain():
+def test_transition_waits_for_cancel_terminal_status_and_nav_drain():
     node, clock = make_mux_node()
-    node.request(NS(data='follow'))
+    node.request(NS(data='guide'))
     assert_zero(node)
     node.tick()
     node.tick()
     assert node.manager.state == 'IDLE'
-    disable = Future()
-    node.follow_client.service_is_ready.return_value = True
-    node.follow_client.call_async.return_value = disable
-    node.tick()
-    assert node.follow_client.call_async.call_args.args[0].data is False
-    assert node.cancel_client.call_async.call_count == 0
-    disable.set_result(NS(success=True))
     cancel = Future()
     node.cancel_client.service_is_ready.return_value = True
     node.cancel_client.call_async.return_value = cancel
@@ -87,8 +78,7 @@ def test_transition_waits_for_disable_cancel_terminal_status_and_nav_drain():
     assert node.manager.state == 'IDLE'
     clock.now = 0.56
     node.tick()
-    assert node.manager.state == 'FOLLOW'
-    assert node.follow_enable.publish.call_args.args[0].data is True
+    assert node.manager.state == 'GUIDE'
     assert_zero(node)  # Commands received during the transition were discarded.
 
 
@@ -105,9 +95,8 @@ def test_estop_immediate_and_old_async_responses_cannot_unlock_transition():
     assert_zero(node)
     assert node.manager.state == 'ESTOP'
     future = Future()
-    future.set_result(NS(success=True))
-    node.disable_complete(future, old_generation)
-    assert not node.follow_disabled
+    future.set_result(NS(return_code=0, goals_canceling=[]))
+    node.cancel_complete(future, old_generation)
     node.request(NS(data='guide'))
     node.safety(NS(data=False))
     node.tick()
@@ -118,13 +107,9 @@ def test_estop_immediate_and_old_async_responses_cannot_unlock_transition():
     assert not node.mux.inputs
 
 
-def test_cancel_failure_and_disable_failure_hold_zero():
+def test_cancel_failure_hold_zero():
     node, clock = make_mux_node()
     node.request(NS(data='guide'))
-    failed = Future()
-    failed.set_exception(RuntimeError('service unavailable'))
-    node.disable_complete(failed, node.generation)
-    assert not node.follow_disabled
     rejected = Future()
     rejected.set_result(NS(return_code=1))
     node.cancel_complete(rejected, node.generation)
@@ -162,7 +147,6 @@ def test_watchdog_emergency_latch_survives_commands_until_explicit_reset():
 
 def test_teleop_from_idle_needs_no_navigation_server():
     node, clock = make_mux_node()
-    node.manage_follow = False
     node.request(NS(data='teleop'))
     node.tick()
     node.tick()
@@ -172,7 +156,6 @@ def test_teleop_from_idle_needs_no_navigation_server():
 
 def test_rapid_reset_does_not_erase_outstanding_navigation_cancel():
     node, clock = make_mux_node()
-    node.manage_follow = False
     node.request(NS(data='guide'))
     node.request(NS(data='estop'))
     node.request(NS(data='reset'))
@@ -184,7 +167,6 @@ def test_rapid_reset_does_not_erase_outstanding_navigation_cancel():
 
 def test_cancel_ack_requires_matching_terminal_status_even_if_status_list_is_empty():
     node, clock = make_mux_node()
-    node.manage_follow = False
     node.request(NS(data='guide'))
     ack = Future()
     ack.set_result(NS(return_code=0, goals_canceling=[goal_info(7)]))

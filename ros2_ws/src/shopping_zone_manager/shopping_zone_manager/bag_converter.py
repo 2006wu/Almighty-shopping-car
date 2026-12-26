@@ -7,9 +7,7 @@ from .eval_metrics import finite
 from .planar_geometry import heading_difference, quaternion_yaw
 
 TRUTH = '/sim/ground_truth_odom'
-PERSON = '/uwb/person_ground_truth'
 PEDESTRIANS = '/sim/pedestrians'
-FOLLOW = '/follow/state'
 ZONE = '/shopping/zone_status'
 
 
@@ -43,20 +41,20 @@ def convert_records(records, zones=(), map_world_transform=None, max_skew=0.15, 
             continue  # Lifecycle transitions may share one recorder clock tick.
         unique = dict(samples)
         count = len(samples)-len(unique)
-        if count and topic in (TRUTH, PERSON, PEDESTRIANS):
+        if count and topic in (TRUTH, PEDESTRIANS):
             raise ValueError(f'Duplicate truth timestamp on {topic}; split resets into separate bags')
         if count:
             duplicates[topic] = count
         streams[topic] = sorted(unique.items())
     rows = []
     info = dict(input_counts=input_counts, coalesced_topic_samples=duplicates,
-                missing_person_samples=0, missing_pedestrian_samples=0, cutoff_episodes=[], ignored_zone_statuses=0,
+                missing_pedestrian_samples=0, cutoff_episodes=[], ignored_zone_statuses=0,
                 map_world_transform=map_world_transform, max_skew=max_skew, pedestrian_radius=pedestrian_radius)
 
     def emit(kind, t, **fields):
         rows.append(dict(type=kind, t=t, **fields))
 
-    truth, people = [], []
+    truth = []
     for t, msg in streams.get(TRUTH, []):
         if msg['header']['frame_id'] != 'sim_world':
             raise ValueError('Robot truth must be in sim_world')
@@ -66,11 +64,6 @@ def convert_records(records, zones=(), map_world_transform=None, max_skew=0.15, 
         twist = msg['twist']['twist']
         emit('odom', t, linear=math.hypot(finite(twist['linear']['x']), finite(twist['linear']['y'])),
              angular=finite(twist['angular']['z']))
-    for t, msg in streams.get(PERSON, []):
-        if msg['header']['frame_id'] != 'sim_world':
-            raise ValueError('Person truth must be in sim_world')
-        people.append((t, (finite(msg['point']['x']), finite(msg['point']['y']))))
-
     def interpolator(samples):
         times = [s[0] for s in samples]
 
@@ -103,11 +96,8 @@ def convert_records(records, zones=(), map_world_transform=None, max_skew=0.15, 
         for samples, pose in zip(pedestrian_streams, poses):
             samples.append((t, (finite(pose['position']['x']), finite(pose['position']['y']))))
     pedestrians_at = [interpolator(samples) for samples in pedestrian_streams]
-    robot_at, person_at = interpolator(truth), interpolator(people)
+    robot_at = interpolator(truth)
     info['max_truth_gap'] = max((b[0]-a[0] for a, b in zip(truth, truth[1:])), default=None)
-    previous_distance_time = None
-    distance_started = False
-    distance_gap = False
     for t, (x, y, heading) in truth:
         fields = dict(x=x, y=y, yaw=heading)
         if pedestrians_at:
@@ -116,30 +106,10 @@ def convert_records(records, zones=(), map_world_transform=None, max_skew=0.15, 
                 fields['pedestrians'] = [dict(x=p[0], y=p[1], radius=pedestrian_radius) for p in positions]
             else:
                 info['missing_pedestrian_samples'] += 1
-        person = person_at(t)
-        if person is not None:
-            fields.update(person_x=person[0], person_y=person[1])
-            if streams.get(FOLLOW):
-                if distance_gap or (previous_distance_time is not None and
-                                    t-previous_distance_time > 2*max_skew):
-                    raise ValueError('Interior person truth gap; split the evaluation interval')
-                previous_distance_time = t
-                distance_started = True
-                emit('distance', t, distance=math.hypot(person[0]-x, person[1]-y))
-        else:
-            info['missing_person_samples'] += 1
-            distance_gap = distance_started
         emit('pose', t, **fields)
     for t, msg in streams.get('/cmd_vel', []):
         emit('cmd', t, linear=math.hypot(finite(msg['linear']['x']), finite(msg['linear']['y'])),
              angular=finite(msg['angular']['z']))
-    previous = None
-    for t, msg in streams.get(FOLLOW, []):
-        state = msg['data'].split(':', 1)[0].strip()
-        emit('state', t, state=state)
-        if state != previous and state in ('LOST', 'TOO_CLOSE', 'OBSTACLE_STOP'):
-            emit('trigger', t, event=state.lower())
-        previous = state
     previous = None
     for _, msg in streams.get('/safety/obstacle_state', []):
         data = json.loads(msg['data'])

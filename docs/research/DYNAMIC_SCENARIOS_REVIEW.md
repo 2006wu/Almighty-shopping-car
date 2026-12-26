@@ -47,7 +47,7 @@
 
 ## 必須重跑
 
-在新的獨立 bag 依 [情境程序](../design/SCENARIOS.md) 重跑三情境，以及 default／alt_start 無人物回歸與 follow 障礙故障。固定原有位置、yaw、淨空與停止延遲門檻。確認全域／局部都有同一雷射人物的致命格，人物離開後會清除、路徑會繞行或安全有界失敗；保存所有失敗與逾時。另測 action 成功但終點超出區域容差、TF 缺失／過期的 ABORTED，以及 AMCL 尚未恢復時不得宣稱真值抵達。必要時再設計感測器支持的動態障礙預測／停等協定與滑移定位恢復，不以參數猜測替代證據。
+在新的獨立 bag 依 [情境程序](../design/SCENARIOS.md) 重跑三情境，以及 default／alt_start 無人物回歸與 導航障礙故障。固定原有位置、yaw、淨空與停止延遲門檻。確認全域／局部都有同一雷射人物的致命格，人物離開後會清除、路徑會繞行或安全有界失敗；保存所有失敗與逾時。另測 action 成功但終點超出區域容差、TF 缺失／過期的 ABORTED，以及 AMCL 尚未恢復時不得宣稱真值抵達。必要時再設計感測器支持的動態障礙預測／停等協定與滑移定位恢復，不以參數猜測替代證據。
 
 ## t71：fork TEB 重跑與第二輪修正（2026-10-27）
 
@@ -64,7 +64,7 @@
 
 ### narrow_pass：行人主動推撞，之後定位錯誤與墜落
 
-這三種情境的額外行人不是 set_pose 瞬移：`scenarios.py` 建立質量 60 kg、保留碰撞的 Fortress `VelocityControl` 圓柱，`pedestrian_mover` 以有界速度追蹤世界時間軌跡。主要跟隨人物的 set_pose 是另一條流程。
+這三種情境的額外行人不是 set_pose 瞬移：`scenarios.py` 建立質量 60 kg、保留碰撞的 Fortress `VelocityControl` 圓柱，`pedestrian_mover` 以有界速度追蹤世界時間軌跡。
 
 - 第一次淨空小於 0.3 m：t=106.84–112.08。機器人 y=1.605→0.673；263 個真值樣本中 241 個最近最終 Twist 完整為零，零命令時真值速度最大約 0.297 m/s。t=106 時機器人已停，行人仍以約 −0.30 m/s 向南靠近；t=108 機器人 vy≈−0.296 m/s、行人 y≈2.103，最終命令為零。是行人推動停住的機器人，並非機器人追撞；區間開頭仍有短暫零平移的轉向命令。
 - 第二次為 t=129.58–136.22：y=1.979→0.698；333 筆中 304 筆零命令，零命令時速度最大 0.297 m/s。第三次為 t=152.84–156.98：208 筆中 192 筆零命令，最大約 0.297 m/s，涵蓋 household 成功時刻。評估報告的最低淨空仍為 0（接觸）；上述幾何重算的負值代表重疊，不替代報告指標。
@@ -89,7 +89,7 @@
 3. **（已撤回，未採用）fork TEB 恢復遲滯**：2026-10-27 使用者確認結帳在機器人上進行、`checkout_queue` 不在範圍內，因此維持 `gentle_resume_margin` 0.05 m 不變。原提案：Slow／Fast 的 `gentle_resume_margin` 0.05→0.02 m，恢復門檻由 0.20 降至 0.17 m，使 t71 實測 0.173 m 的安全 band 不再僅因遲滯無限卡住。0.15 m STOP、footprint、前推與旋轉掃掠、guard、速度／加速度、Nav2 goal checker 與評估門檻均保留；不改 fork 子模組、清圖、AMCL 模型或 progress allowance。較小遲滯可能增加停止／恢復切換，須新 bag 驗證。這是針對最後接近的參數修正，不能保證剩餘接近及旋轉已通過。
 4. **抵達增加定位信心檢查**：`guide slam_mode:=map_server` 必須收到 map frame 的 AMCL covariance；沒有資料不接受成功。曾收到 AMCL 的其他呼叫者同樣檢查，SLAM-only 無 AMCL 可繼續使用原 TF 驗證。平面最大主軸標準差上限 `arrival_max_xy_std=0.15 m`、yaw 標準差 `arrival_max_yaw_std=0.35 rad`；採主軸特徵值避免漏掉相關性。門檻與抵達位置／角度尺度相稱，並非以真值誤差當輸入。樣本最長 `arrival_max_amcl_age=5.0 s`，容許 AMCL 運動觸發更新（t71 household 最近樣本距結果 1.963 秒），仍拒絕無限沿用舊信心。缺失、過期、未來、非有限、不對稱或無效 covariance 會把 Nav2 成功轉為 ABORTED，釋放 action。t71 household 主軸標準差至少 0.166 m，入口至少 1.30 m，均遭拒絕；不自動重定位或自動重試。這不是完整的 kidnap 偵測，也不會在行進中自動取消；第一次受推仍可低協方差，必須保留真值驗收與碰撞檢查。
 
-新增重要邏輯與節點結果回呼的 pytest；最終完整測試為 1091 passed、1 skipped（另有既有 xacro 棄用警告），詳見 PROGRESS。未啟動容器或模擬，所有行為修正仍需新 bag。必須檢查行人會停／續走且無排程追趕、缺真值會停、舊 aggressive 模式可重現、通道清空後導航恢復、checkout 完成 yaw、covariance 超限時回報 ABORTED，以及 default／alt_start／無人物 nav-check／follow 故障回歸。迎面雙方都停仍可能造成有界失敗；沒有加入自動側移或保證通行。
+新增重要邏輯與節點結果回呼的 pytest；最終完整測試為 1091 passed、1 skipped（另有既有 xacro 棄用警告），詳見 PROGRESS。未啟動容器或模擬，所有行為修正仍需新 bag。必須檢查行人會停／續走且無排程追趕、缺真值會停、舊 aggressive 模式可重現、通道清空後導航恢復、checkout 完成 yaw、covariance 超限時回報 ABORTED，以及 default／alt_start／無人物 nav-check／導航故障回歸。迎面雙方都停仍可能造成有界失敗；沒有加入自動側移或保證通行。
 
 | 審查驗證項目 | 狀態 |
 | --- | --- |

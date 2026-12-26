@@ -88,16 +88,15 @@ def nodes_for(filename, context):
     yield from walk(env['generate_launch_description'](), dict(context))
 
 
-@pytest.mark.parametrize('mode', ['guide', 'follow'])
 @pytest.mark.parametrize('odom_source', ['ekf', 'ground_truth'])
 @pytest.mark.parametrize('slam_mode', ['mapping', 'localization', 'map_server'])
-def test_role_node_ownership(mode, odom_source, slam_mode, monkeypatch, tmp_path):
+def test_role_node_ownership(odom_source, slam_mode, monkeypatch, tmp_path):
     monkeypatch.delenv('AMENT_PREFIX_PATH', raising=False)
     prefix = str(tmp_path/'map')
     for suffix in ('.posegraph', '.data'):
         Path(prefix+suffix).write_bytes(b'test')
     roles = {role: list(nodes_for(f'shopping_robot_bringup/launch/{role}.launch.py', {
-        'mode': mode, 'odom_source': odom_source, 'slam_mode': slam_mode, 'map': prefix}))
+        'odom_source': odom_source, 'slam_mode': slam_mode, 'map': prefix}))
         for role in ('sim', 'localization', 'navigation', 'app')}
     names = {role: Counter(n.executable for n in nodes) for role, nodes in roles.items()}
     assert names['app']['cmd_vel_watchdog'] == names['app']['cmd_vel_mux'] == 1
@@ -109,12 +108,7 @@ def test_role_node_ownership(mode, odom_source, slam_mode, monkeypatch, tmp_path
     assert names['localization']['async_slam_toolbox_node'] == (slam_mode == 'mapping')
     assert names['localization']['localization_slam_toolbox_node'] == (slam_mode == 'localization')
     assert not names['navigation']  # Nav2's existing external launch owns its nodes.
-    if mode == 'follow':
-        assert names['sim']['uwb_sim_node'] == 1
-        assert names['app']['uwb_sim_node'] == 0
-        assert names['app']['uwb_estimator_node'] == names['app']['follow_controller_node'] == 1
-    else:
-        assert names['app']['zone_navigator'] == 1
+    assert names['app']['zone_navigator'] == 1
     for nodes in roles.values():
         for node in nodes:
             for params in getattr(node, 'parameters', []):
@@ -128,16 +122,16 @@ def test_split_commands_and_literal_arguments(tmp_path):
     log = tmp_path/'calls'
     fake.write_text('#!/usr/bin/env python3\nimport json, os, sys\n'
                     'with open(os.environ["CALLS"], "a") as f:\n'
-                    ' f.write(json.dumps([sys.argv[1:], os.getenv("SPLIT_MODE"), '
+                    ' f.write(json.dumps([sys.argv[1:], '
                     'os.getenv("SPLIT_LAUNCH_ARGS")])+"\\n")\n')
     fake.chmod(0o755)
     env = dict(os.environ, DOCKER=str(fake), CALLS=str(log))
     arg = 'map:=/ws/map with spaces;$(touch nope).yaml'
-    subprocess.run(['bash', str(ROOT/'scripts/dev.sh'), 'split-up', 'follow', arg], env=env, check=True)
+    subprocess.run(['bash', str(ROOT/'scripts/dev.sh'), 'split-up', 'guide', arg], env=env, check=True)
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert calls[0][0][-1] == 'down'
     assert calls[1][0][-8:] == ['up', '-d', 'compute', 'sim', 'localization', 'navigation', 'app', 'display']
-    assert calls[1][1:] == ['follow', arg]
+    assert calls[1][1:] == [arg]
     for bad in ('use_mux:=false', 'use_sim_time:=false', 'mcu_transport:=serial_loopback', 'map:=a\nb'):
         result = subprocess.run(['bash', str(ROOT/'scripts/dev.sh'), 'split-up', bad], env=env,
                                 capture_output=True)
@@ -157,10 +151,10 @@ def test_role_runner_preserves_spaces_and_never_evaluates_arguments(tmp_path):
     marker = tmp_path/'unsafe'
     arg = f'map:=/map with spaces/$(touch {marker}).yaml'
     env = dict(os.environ, PATH=str(tmp_path)+os.pathsep+os.environ['PATH'],
-               SPLIT_MODE='guide', SPLIT_LAUNCH_ARGS=arg)
+               SPLIT_LAUNCH_ARGS=arg)
     result = subprocess.check_output(['bash', str(ROOT/'scripts/container/split_role.sh'), 'navigation'],
                                      env=env, text=True)
-    assert json.loads(result) == ['launch', 'shopping_robot_bringup', 'navigation.launch.py', 'mode:=guide', arg]
+    assert json.loads(result) == ['launch', 'shopping_robot_bringup', 'navigation.launch.py', arg]
     assert not marker.exists()
 
 

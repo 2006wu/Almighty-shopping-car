@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+from shopping_robot_sim.odom_drift_monitor_node import main
+
+
+if __name__ == "__main__":
+    main()

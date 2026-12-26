@@ -8,7 +8,7 @@ import subprocess
 import pytest
 import yaml
 
-from shopping_zone_manager.bag_converter import convert_records, TRUTH, PERSON, FOLLOW, ZONE
+from shopping_zone_manager.bag_converter import convert_records, TRUTH, ZONE
 from shopping_zone_manager.eval_report import load_log, evaluate_log
 from shopping_zone_manager.bag_to_eval import plain_message
 
@@ -24,12 +24,12 @@ def robot(t, x=0., speed=0.):
                           twist=dict(twist=dict(linear=dict(x=speed, y=0.), angular=dict(z=0.)))))
 
 
-def person(t, x=1.):
-    return PERSON, t, dict(header=dict(frame_id='sim_world'), point=dict(x=x, y=0.))
-
-
 def state(topic, t, text):
     return topic, t, dict(data=text)
+
+
+def obstacle(t, value):
+    return state('/safety/obstacle_state', t, json.dumps({'t': t, 'state': value}))
 
 
 def command(t, v=0., w=0.):
@@ -56,44 +56,23 @@ def test_navigation_boundaries_and_round_trip(tmp_path, terminal, success):
     assert info['cutoff_episodes'] == []
 
 
-def test_follow_and_stop_latency_and_state_normalization():
+def test_obstacle_stop_latency_and_edge_detection():
     records = [robot(0, speed=.3), robot(.1, speed=.1), robot(.2),
-               person(0, 1), person(.2, 1.2),
-               state(FOLLOW, 0, 'FOLLOWING: Tracking'),
-               state(FOLLOW, .05, 'LOST: Target missing or stale'),
-               state(FOLLOW, .1, 'LOST: Target missing or stale'),
-               state(FOLLOW, .2, 'FOLLOWING: Tracking'),
+               obstacle(.05, 'STOP'), obstacle(.1, 'STOP'),
                command(0, .3), command(.1, 0, .1), command(.15)]
     rows, _ = convert_records(records)
-    assert [r['distance'] for r in rows if r['type'] == 'distance'] == pytest.approx([1, 1.1, 1.2])
     report = evaluate_log(rows, [])
-    assert report['states']['lost_count'] == 1
     event = report['stop']['events'][0]
     assert event['commanded_latency'] == pytest.approx(.1)
     assert event['measured_latency'] == pytest.approx(.15)
 
 
 def test_estop_same_time_triggers_and_pending_stop():
-    rows, _ = convert_records([state(FOLLOW, 1, 'TOO_CLOSE: Close'),
+    rows, _ = convert_records([obstacle(1, 'STOP'),
                                state('/mode_manager/state', 1, 'ESTOP'), command(0)])
     triggers = [r for r in rows if r['type'] == 'trigger']
-    assert triggers == [dict(type='trigger', t=1., event='estop+too_close')]
+    assert triggers == [dict(type='trigger', t=1., event='estop+obstacle_guard_stop')]
     assert evaluate_log(rows, [])['stop']['commanded_pending'] == 1
-
-
-def test_empty_and_missing_person_are_not_fabricated():
-    assert convert_records([])[0] == []
-    rows, info = convert_records([robot(0), state(FOLLOW, 0, 'LOST: Missing')])
-    assert not any(r['type'] == 'distance' for r in rows)
-    assert info['missing_person_samples'] == 1
-    evaluate_log(rows, [])
-
-
-def test_internal_person_gap_rejected():
-    records = [robot(t) for t in (0, .1, .5, .9, 1.)]
-    records += [person(0), person(1), state(FOLLOW, 0, 'FOLLOWING: Tracking')]
-    with pytest.raises(ValueError, match='Interior person'):
-        convert_records(records)
 
 
 def test_duplicate_truth_rejected_but_receive_time_commands_coalesced():
@@ -124,7 +103,7 @@ def test_partial_navigation_and_missing_boundary_fail():
 
 
 def test_frame_mismatch_rejected():
-    record = person(0)
+    record = robot(0)
     record[2]['header']['frame_id'] = 'odom'
     with pytest.raises(ValueError, match='sim_world'):
         convert_records([record])
@@ -249,12 +228,6 @@ def test_humble_reader_header_receive_time_and_clock_reset(monkeypatch):
         list(read_records('/bag'))
 
 
-def test_missing_robot_truth_interval_cannot_bridge_follow_time_fraction():
-    with pytest.raises(ValueError, match='Interior person truth gap'):
-        convert_records([robot(0), robot(1), person(0), person(1),
-                         state(FOLLOW, 0, 'FOLLOWING: Tracking')])
-
-
 def test_navigation_yaw_interpolation_uses_shortest_arc():
     import math
     first, last = robot(0), robot(.1)
@@ -313,8 +286,8 @@ def test_pedestrian_truth_interpolation_and_clearance():
     assert info['missing_pedestrian_samples'] == 0
 
 
-def test_nearest_person_across_both_truth_sources():
-    rows, _ = convert_records([robot(0), person(0, 2), pedestrians(0, [(.4, 0)])])
+def test_nearest_pedestrian_is_used_for_clearance():
+    rows, _ = convert_records([robot(0), pedestrians(0, [(2, 0), (.4, 0)])])
     assert evaluate_log(rows, [])['clearance']['minimum'] == 0
 
 

@@ -9,15 +9,13 @@ from shopping_robot_sim.faults import FaultEngine, parse_command
 from shopping_robot_sim.fault_check import Sample, evaluate_trial, stop_latency
 
 
-@pytest.mark.parametrize('command', ['uwb_stale', 'uwb_dropout:3.0', 'uwb_noise:0.5',
+@pytest.mark.parametrize('command', ['clear',
                                      'lidar_drop', 'lidar_freeze', 'odom_freeze', 'clear'])
 def test_commands(command):
     assert parse_command(command).name == command.split(':')[0]
 
 
-@pytest.mark.parametrize('command', ['', 'oops', 'clear:1', 'uwb_noise',
-                                     'uwb_noise:nan', 'uwb_noise:inf',
-                                     'uwb_dropout:-1', 'uwb_dropout:0', 'uwb_stale:2'])
+@pytest.mark.parametrize('command', ['', 'oops', 'clear:1', 'lidar_drop:2', 'lidar_freeze:2'])
 def test_reject_commands(command):
     with pytest.raises(ValueError):
         parse_command(command)
@@ -49,7 +47,7 @@ def test_invalid_schedule(field, value):
         FaultEngine([row])
 
 
-@pytest.mark.parametrize('stream,fault', [('target', 'uwb_stale'),
+@pytest.mark.parametrize('stream,fault', [
                                          ('scan', 'lidar_freeze'), ('odom', 'odom_freeze')])
 def test_freeze_preserves_stamp_and_recovers(stream, fault):
     engine = FaultEngine()
@@ -65,33 +63,17 @@ def test_freeze_preserves_stamp_and_recovers(stream, fault):
     assert engine.mutate(stream, second).header.stamp == 2
 
 
-def test_dropout_expiry_noise_seed_and_no_input_mutation():
-    msg = NS(data=[1.0, 2.0, float('nan')])
-    engine = FaultEngine()
-    engine.command('uwb_dropout:3', 0)
-    assert engine.mutate('ranges', msg) is None
-    engine.advance(3)
-    assert engine.mutate('ranges', msg) is not None
-    engine.command('lidar_drop', 3)
-    assert engine.mutate('scan', msg) is None
-    other = FaultEngine()
-    for instance in (engine, other):
-        instance.command('uwb_noise:0.5', 3)
-    assert engine.mutate('ranges', msg).data[:2] == other.mutate('ranges', msg).data[:2]
-    assert msg.data[:2] == [1.0, 2.0]
-
-
 def series(start, end, stop=0.6):
     return [Sample(i/10, 0.2 if i/10 < stop else 0.0, 0.0)
             for i in range(round(start*10), round(end*10)+1)]
 
 
-def trial(command=None, truth=None, recovery=None, noise=False):
+def trial(command=None, truth=None, recovery=None):
     return evaluate_trial(command if command is not None else series(0, 4),
                           truth if truth is not None else series(0, 4, 1.2),
                           series(-1, -0.1, 10), series(-1, -0.1, 10),
                           recovery if recovery is not None else series(5, 6, 10),
-                          series(5, 6, 10), 0, 4, noise)
+                          series(5, 6, 10), 0, 4)
 
 
 def test_pass_and_stop_thresholds():
@@ -116,16 +98,10 @@ def test_transient_zero_late_motion_and_no_recovery_fail():
     assert stop_latency([Sample(0, 0, 0), Sample(0, 0, 0)], 0, 4, 0.8) is None
 
 
-def test_noise_checks_limits_not_stop():
-    assert trial(command=series(0, 4, 10), noise=True)[0]
-    assert not trial(command=[Sample(i/10, 0.6, 0) for i in range(41)], noise=True)[0]
-    assert not trial(command=series(0, 1, 10), noise=True)[0]
-
-
 def test_launch_opt_in_and_raw_producer_wiring():
     root = Path(__file__).resolve().parents[1]/'ros2_ws/src'
     for package, filename in [('shopping_robot_gazebo', 'sim'),
-                               ('shopping_robot_bringup', 'follow')]:
+                               ('shopping_robot_bringup', 'guide')]:
         source = (root/package/f'launch/{filename}.launch.py').read_text()
         tree = ast.parse(source)
         declarations = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
@@ -133,7 +109,8 @@ def test_launch_opt_in_and_raw_producer_wiring():
                         and n.args[0].value == 'fault_injection']
         assert len(declarations) == 1
         assert next(k.value.value for k in declarations[0].keywords if k.arg == 'default_value') == 'false'
-        assert '/sim/raw' in source
+        if filename == 'sim':
+            assert '/sim/raw' in source
     sim = (root/'shopping_robot_gazebo/launch/sim.launch.py').read_text()
     assert "condition=IfCondition(fault)" in sim
     assert "('/scan', output('/scan'))" in sim

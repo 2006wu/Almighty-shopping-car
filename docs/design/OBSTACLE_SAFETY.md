@@ -4,11 +4,11 @@
 
 ## 接線與模式
 
-預設為 `/cmd_vel/{nav,follow,teleop}` → mux → `/cmd_vel_mux/output` → obstacle_guard → `/cmd_vel_guard/output` → watchdog → `/cmd_vel`。選用 `collision_monitor:=true` 時，guard 後面加入 Nav2 collision_monitor，其輸出 `/cmd_vel_collision/output` 接 watchdog。只有 watchdog 發布最終 `/cmd_vel`；guard 或 collision_monitor 停止發布後，watchdog 以單調壁鐘 0.25 秒逾時輸出零速。急停仍直接在 watchdog 鎖定。
+預設為 `/cmd_vel/{nav,teleop}` → mux → `/cmd_vel_mux/output` → obstacle_guard → `/cmd_vel_guard/output` → watchdog → `/cmd_vel`。選用 `collision_monitor:=true` 時，guard 後面加入 Nav2 collision_monitor，其輸出 `/cmd_vel_collision/output` 接 watchdog。只有 watchdog 發布最終 `/cmd_vel`；guard 或 collision_monitor 停止發布後，watchdog 以單調壁鐘 0.25 秒逾時輸出零速。急停仍直接在 watchdog 鎖定。
 
-`guide`、`follow` 及獨立 `mode_mux` 預設 `obstacle_guard:=true`、`collision_monitor:=false`；可明確使用 `obstacle_guard:=false` 比較效果，collision_monitor 可獨立啟用。整合 launch 的 `use_mux` 現在只接受 true，避免歷史上的直接 `/cmd_vel` 旁路。獨立通訊模擬沿用自己的 mux／watchdog，不需要雷射。Nav2 controller、BT 與 navigation.launch.py 未修改。
+`guide` 及獨立 `mode_mux` 預設 `obstacle_guard:=true`、`collision_monitor:=false`；可明確使用 `obstacle_guard:=false` 比較效果，collision_monitor 可獨立啟用。整合 launch 的 `use_mux` 現在只接受 true，避免歷史上的直接 `/cmd_vel` 旁路。獨立通訊模擬沿用自己的 mux／watchdog，不需要雷射。Nav2 controller、BT 與 navigation.launch.py 未修改。
 
-GUIDE 的 Nav2、FOLLOW 的直接控制／NAV2_HANDOFF，以及 TELEOP 都經同一個 guard。模式仲裁與 Nav2 目標取消仍由既有管理器處理。跟隨訂閱 `/safety/obstacle_state`：新鮮 STOP 可觸發既有持續障礙交接；STALE 使 scan_valid 為 false，停止並取消交接，不把感測器失效當成可繞行障礙。原有 LOS、人物過近／遺失／UWB 過期保護保留。STOP 是當下要求速度的判定；直接控制停車後，狀態可能重新評估，持續繞行判定仍有原有 LOS 去抖與延遲。
+GUIDE 的 Nav2 與 TELEOP 共用障礙防護。模式管理器負責取消導航目標。STOP 表示目前速度被防護層限制為零。
 
 ## 幾何與失效行為
 
@@ -30,54 +30,20 @@ compute 映像加入 apt `ros-humble-nav2-collision-monitor`，預設不啟動�
 
 ## 維護者驗收（無視窗）
 
-以下由維護者在有 Docker 的主機執行；本次開發環境沒有執行容器或 ROS。
+使用有 Docker 的主機執行。
 
 ```bash
 ./scripts/dev.sh build
 ./scripts/dev.sh up
 ./scripts/dev.sh colcon-build
 ./scripts/dev.sh colcon-test
-./scripts/dev.sh follow headless:=true fault_injection:=true route_around:=false
-```
-
-另一個終端機執行；工具只注入模擬感測器故障，不發布速度。`--suite obstacle` 依序測試前方減速、前方停止、雷射掉訊、舊 header 重送，每次均要求移動基線與解除後恢復；停止列另要求命令 ≤ 0.8 秒、真值 ≤ 1.5 秒且持續停止 ≥ 0.3 秒。減速列要求觀測 SLOW、0 < scale < 0.95 與非零命令，不能視為真值減速度驗收。
-
-```bash
-./scripts/dev.sh fault-check --suite obstacle --motion-timeout 120
-./scripts/dev.sh fault-check --suite follow --motion-timeout 120
-./scripts/dev.sh record obstacle1 --duration 120
-./scripts/dev.sh eval-bag obstacle1
-```
-
-停止原先 follow，再逐次重開以下兩種組合，分別重跑 obstacle suite。不要同時啟動：
-
-```bash
-./scripts/dev.sh follow headless:=true fault_injection:=true route_around:=false collision_monitor:=true
-./scripts/dev.sh follow headless:=true fault_injection:=true route_around:=true collision_monitor:=true
-```
-
-route_around=true 時可能改道或停止輸出直行要求，使人工假障礙的 SLOW 列無法得到穩定減速證據；保留 FAIL 並另外檢查 `/follow/state`、handoff goal 與真值。不能改低門檻宣告通過。真實貨架繞行須確認 Nav2 handoff／返回直接跟隨，並另驗證平行分支的 Shrink+Wait recovery。
-
-guide 與 teleop 的共用安全鏈路可另開下列模擬；在容器 shell 內使用模式請求及 teleop topic，禁止直接發布 `/cmd_vel`。按 Ctrl-C 停止 teleop 後，mux／watchdog 會逾時停車。
-
-```bash
 ./scripts/dev.sh guide headless:=true fault_injection:=true
-./scripts/dev.sh goto drinks --timeout 60
-./scripts/dev.sh shell
-# In the container, while the guide simulation is running:
-ros2 topic pub --once /mode_manager/request std_msgs/msg/String '{data: teleop}'
-ros2 topic pub -r 20 /cmd_vel/teleop geometry_msgs/msg/Twist '{linear: {x: 0.3}, angular: {z: 0.0}}'
 ```
 
-第三個容器 shell 可依序發布故障（先停止前一列指令再換下一列）；clear 恢復真實模擬雷射，檢查是否平滑恢復。`lidar_front` 的距離從雷射原點算起，且只改正前方 ±0.20 rad，因此測試前先確認車子要求向前。
+另一個終端機執行；工具只注入模擬感測器故障，不發布速度。工具依序測試前方減速、前方停止、雷射掉訊、舊 header 重送，每次均要求移動基線與解除後恢復；停止列另要求命令 ≤ 0.8 秒、真值 ≤ 1.5 秒且持續停止 ≥ 0.3 秒。減速列要求觀測 SLOW、0 < scale < 0.95 與非零命令，不能視為真值減速度驗收。
 
 ```bash
-ros2 topic pub --once /sim/fault std_msgs/msg/String '{data: "lidar_front:0.9"}'
-ros2 topic pub --once /sim/fault std_msgs/msg/String '{data: "lidar_front:0.2"}'
-ros2 topic pub --once /sim/fault std_msgs/msg/String '{data: lidar_freeze}'
-ros2 topic pub --once /sim/fault std_msgs/msg/String '{data: clear}'
-ros2 topic info /cmd_vel --verbose
-ros2 topic echo /safety/obstacle_state
+./scripts/dev.sh fault-check --motion-timeout 120
 ```
 
-確認 `/cmd_vel` 唯一 publisher 為 cmd_vel_watchdog；另測停止 guard 程序／collision_monitor 程序、急停與明確 reset、原地旋轉與貼近側邊障礙。倒車純邏輯已有 pytest，但預設 mux 禁止倒車，不透過額外 `/cmd_vel` 發布者繞過限制。
+測試需要正在執行且有足夠距離的導航目標。可另開一輪加入 `collision_monitor:=true` 比較結果。

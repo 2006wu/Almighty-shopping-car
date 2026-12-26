@@ -13,7 +13,6 @@ import yaml
 from shopping_robot_sim.scenarios import load_scenario, generate_world, validate_path
 from shopping_robot_sim.trajectory import trajectory_position, tracking_velocity
 from shopping_robot_sim.pedestrian_yield import YieldingTrajectory
-from shopping_uwb_follow.person_path import path_position
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT/'ros2_ws/src'
@@ -24,10 +23,7 @@ NAMES = sorted(p.stem for p in (CONFIG/'scenarios').glob('*.yaml'))
 
 def test_required_scenarios_and_canonical_default():
     assert set(NAMES) == {'default', 'aisle_crossing', 'narrow_pass', 'checkout_queue',
-                          'follow_turns', 'follow_stop_go', 'alt_start'}
-    assert load_scenario(CONFIG, 'default')['person_path'] == yaml.safe_load((CONFIG/'person_path.yaml').read_text())
-    for t in (0, 1, 10, 100, 1000):
-        assert path_position(load_scenario(CONFIG, 'default')['person_path'], t) == trajectory_position(load_scenario(CONFIG, 'default')['person_path'], t)
+                          'alt_start'}
 
 
 @pytest.mark.parametrize('name', ['../default', '', 'Default', '/default', None])
@@ -41,11 +37,6 @@ def test_bad_names(name):
     lambda d: d.pop('robot_pose'),
     lambda d: d['robot_pose'].update(yaw=float('nan')),
     lambda d: d['robot_pose'].update(x=True),
-    lambda d: d.update(person_path='../person_path.yaml'),
-    lambda d: d.update(person_path=dict(speed=0, waypoints=[[0, 0], [1, 0]])),
-    lambda d: d.update(person_path=dict(speed=1, waypoints=[[0, 0], [1, 0]], pauses=[0])),
-    lambda d: d.update(person_path=dict(speed=1, waypoints=[[0, 0], [1, 0]], pauses=[0, -1])),
-    lambda d: d.update(person_path=dict(speed=1, waypoints=[[0, 0, 0], [1, 0]])),
     lambda d: d.update(pedestrians={}),
     lambda d: d['pedestrians'][0].update(radius=0),
     lambda d: d['pedestrians'][0].update(speed=-1),
@@ -58,7 +49,6 @@ def test_bad_names(name):
 def test_schema_rejects_invalid_data(tmp_path, mutate):
     (tmp_path/'scenarios').mkdir()
     data = yaml.safe_load((CONFIG/'scenarios/aisle_crossing.yaml').read_text())
-    data['person_path'] = yaml.safe_load((CONFIG/'person_path.yaml').read_text())
     mutate(data)
     (tmp_path/'scenarios/bad.yaml').write_text(yaml.safe_dump(data))
     with pytest.raises(ValueError):
@@ -88,14 +78,6 @@ def test_tracking_velocity_is_bounded_and_body_relative():
     assert math.hypot(*tracking_velocity(p, 100, (100, 100), 0)) <= .3+1e-12
 
 
-def test_stop_go_pauses_and_near_start():
-    path = load_scenario(CONFIG, 'follow_stop_go')['person_path']
-    assert trajectory_position(path, 1) == (.58, 0)
-    assert trajectory_position(path, 12) == (2.4, 0)
-    assert trajectory_position(path, 25) == (2.4, 2)
-    assert .3+.25 < path["waypoints"][0][0] < .6
-
-
 @pytest.mark.parametrize('name', NAMES)
 def test_generated_sdf_and_native_plugin(name):
     scenario = load_scenario(CONFIG, name)
@@ -112,17 +94,14 @@ def test_generated_sdf_and_native_plugin(name):
         assert model.findtext('plugin/topic') == f"/model/{p['name']}/cmd_vel"
 
 
-def test_launch_scenario_and_single_person_file_contract():
-    for package, name in [('shopping_robot_gazebo', 'sim'), *[('shopping_robot_bringup', n) for n in ('mapping', 'guide', 'follow')]]:
+def test_launch_scenario_contract():
+    for package, name in [('shopping_robot_gazebo', 'sim'), *[('shopping_robot_bringup', n) for n in ('mapping', 'guide')]]:
         text = (SRC/package/f'launch/{name}.launch.py').read_text()
         tree = ast.parse(text)
         assert "DeclareLaunchArgument('scenario', default_value='default')" in text
         assert 'OpaqueFunction(function=prepare_scenario)' in text
         if name != 'sim':
             assert "'scenario': LaunchConfiguration('scenario')" in text
-        if name in ('sim', 'follow'):
-            assert "'person_path': LaunchConfiguration('scenario_person_path')" in text
-            assert '/config/person_path.yaml' not in text
         assert tree
     sim = (SRC/'shopping_robot_gazebo/launch/sim.launch.py').read_text()
     assert "'initial_state': ParameterValue(LaunchConfiguration('scenario_initial_state'))" in sim
@@ -174,14 +153,13 @@ def test_materialization_is_once_per_launch_and_spawn_state_matches(tmp_path):
         if a.kind == 'SetLaunchConfiguration':
             context.launch_configurations[a.args[0]] = a.args[1]
     values = context.launch_configurations
-    assert yaml.safe_load(Path(values['scenario_person_path']).read_text()) == load_scenario(CONFIG, 'alt_start')['person_path']
     state = json.loads(values['scenario_initial_state'])
     assert state[:6] == [-2.4, 0, 0, 0, 0, math.pi/2]
     assert len(state) == 15
     assert all(isinstance(value, float) for value in state)
     assert ET.parse(values['scenario_world']).find("world[@name='supermarket']") is not None
     assert env['prepare_scenario'](context) == []
-    assert values['scenario_person_path'] == str(tmp_path/'person_path.yaml')
+    assert values['scenario_file'] == str(tmp_path/'scenario.yaml')
 
 
 def test_pedestrian_watchdog_stops_on_missing_and_stale_truth():
@@ -220,7 +198,7 @@ def test_cmake_program_entry_points_and_runtime_dependencies():
                            for c in ast.walk(n)) for n in tree.body)
         assert f'RENAME {executable}' in cmake
     dependencies = {e.text for e in ET.parse(SRC/'shopping_robot_gazebo/package.xml').findall('exec_depend')}
-    assert {'rclpy', 'geometry_msgs', 'tf2_msgs', 'ros_gz_bridge', 'shopping_uwb_follow'} <= dependencies
+    assert {'rclpy', 'geometry_msgs', 'tf2_msgs', 'ros_gz_bridge'} <= dependencies
 
 
 def test_initial_pose_targets_amcl_once_and_uses_scenario_heading():

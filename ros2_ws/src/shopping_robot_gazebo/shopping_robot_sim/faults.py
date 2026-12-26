@@ -2,7 +2,6 @@
 from copy import deepcopy
 from dataclasses import dataclass
 import math
-import random
 
 
 @dataclass(frozen=True)
@@ -14,10 +13,9 @@ class Fault:
 def parse_command(command):
     parts = command.strip().split(':')
     name = parts[0]
-    if name not in {'clear', 'uwb_stale', 'uwb_dropout', 'uwb_noise',
-                    'lidar_drop', 'lidar_freeze', 'lidar_front', 'odom_freeze'}:
+    if name not in {'clear', 'lidar_drop', 'lidar_freeze', 'lidar_front', 'odom_freeze'}:
         raise ValueError('Unknown fault')
-    if name in {'uwb_dropout', 'uwb_noise', 'lidar_front'}:
+    if name == 'lidar_front':
         if len(parts) != 2:
             raise ValueError('Fault requires a positive numeric value')
         value = float(parts[1])
@@ -30,10 +28,9 @@ def parse_command(command):
 
 
 class FaultEngine:
-    def __init__(self, schedule=(), seed=42):
+    def __init__(self, schedule=()):
         self.active = {}
         self.cache = {}
-        self.random = random.Random(seed)
         self.events = []
         self.last_time = None
         for row in schedule:
@@ -51,8 +48,6 @@ class FaultEngine:
             self.active.clear()
             self.cache.clear()
             return
-        if fault.name == 'uwb_dropout' and not duration:
-            duration = fault.value
         self.active[fault.name] = (fault, now+duration if duration else math.inf)
         self.cache.pop(fault.name, None)
 
@@ -71,12 +66,9 @@ class FaultEngine:
 
     def mutate(self, stream, message):
         """Copy messages; frozen streams retain their original header stamp."""
-        if stream == 'ranges' and 'uwb_dropout' in self.active:
-            return None
         if stream == 'scan' and 'lidar_drop' in self.active:
             return None
-        freeze = {'target': 'uwb_stale', 'scan': 'lidar_freeze',
-                  'odom': 'odom_freeze'}.get(stream)
+        freeze = {'scan': 'lidar_freeze', 'odom': 'odom_freeze'}.get(stream)
         if freeze in self.active:
             if freeze not in self.cache:
                 self.cache[freeze] = deepcopy(message)
@@ -88,8 +80,4 @@ class FaultEngine:
                 math.sin(message.angle_min+i*message.angle_increment),
                 math.cos(message.angle_min+i*message.angle_increment))) <= 0.20 else r
                 for i, r in enumerate(message.ranges)]
-        if stream == 'ranges' and 'uwb_noise' in self.active:
-            sigma = self.active['uwb_noise'][0].value
-            result.data = [max(0.0, v+self.random.gauss(0, sigma))
-                           if math.isfinite(v) else v for v in message.data]
         return result

@@ -40,24 +40,6 @@
 
 以上均為公尺及離散樣本最小值；未檢查相鄰位姿間的掃掠碰撞，也未計入雷射誤差、定位誤差、車體高度或未提供真值的動態障礙。後續情境測試須提高取樣率並另做連續碰撞檢查。
 
-## 跟隨距離與狀態
-
-`follow_metrics(records, target=1.0, band=0.2, too_close=0.6)` 接受 `{t,distance}`。`distance` 為同時刻人物真值中心與車體中心的平面距離，必須非負；它不是足跡邊界間距，也不是 UWB 位置估測誤差。預設目標對應目前 `uwb_follow.yaml` 的 `follow_distance`，變更控制參數時需同步傳入 CLI。
-
-| 輸出 | 精確定義 | 單位 |
-| --- | --- | --- |
-| `mean_error` | `mean(distance−target)`，有號偏差，正值表示落後較遠 | 公尺 |
-| `mean_absolute_error` | `mean(abs(distance−target))` | 公尺 |
-| `rmse` | `sqrt(mean((distance−target)²))` | 公尺 |
-| `p95_absolute_error` | `abs(distance−target)` 的 p95 | 公尺 |
-| `time_fraction_in_band` | `target−band ≤ distance ≤ target+band` 的左端保持區間總秒數／首末樣本期間 | 0–1 |
-| `too_close_count` | 進入 `distance ≤ too_close` 的連續區段次數；首筆已過近也計一次，末筆新進入也計一次 | 次 |
-| `too_close_duration` | 過近區段的左端保持總秒數；紀錄尾端截斷，不外推 | 秒 |
-
-`state_metrics(records)` 另接收 `{t,state}`，依精確大寫字串判定：首次 `LOST` 開啟事件，後續重複 `LOST` 不重設起點；首次 `FOLLOWING` 結束事件。中間的 IDLE、TOO_CLOSE 或 OBSTACLE_STOP 等其他狀態不算恢復。輸出 `lost_count`、`reacquire_count`、`pending_lost_count` 與完成事件的 `reacquire_time`（mean／median／p95／max，秒）。紀錄開始即 LOST 算一次，結尾未恢復則 pending=1，不混入完成時間。遺失時間描述本次可見區間，無法推知紀錄開始之前的真正遺失起點。
-
-距離與狀態為獨立資料流。LOST 期間若無真值距離，距離統計僅代表實際輸入的有效觀測，不可跨缺資料長時間保留舊距離來美化比例；後續情境需完整記錄真值並另核對資料覆蓋率。
-
 ## 停止延遲
 
 `stop_metrics(triggers, commands, odometry, linear_threshold=0.02, angular_threshold=0.05, zero_tolerance=1e-9)` 接受觸發 `{t,event}`（event 在純邏輯 API 可省略）及速度 `{t,linear,angular}`。`linear` 為平面線速度大小或差速底盤的有號前進速度，判定時取絕對值；`angular` 為有號 yaw 角速度。
@@ -81,12 +63,8 @@
 | 路長／效率 | 路長逐回合留存；正常成功回合效率 ≥ 0.5 作初步檢視 | 直行、跨貨架繞行分組；效率偏低可能是必要繞行，非獨立安全通過條件 |
 | 最終位置／朝向誤差 | ≤ 0.20 公尺／≤ 0.20 弧度 | 六區域抵達，以對齊目標框架的真值核對，不能只看 action 成功 |
 | 最小間距 | 靜態及人物均 > 0.10 公尺，接觸次數為 0 | 窄走道、轉角、結帳區、人物穿越；人物缺資料不可驗收動態間距 |
-| 跟隨誤差 | RMSE ≤ 0.25 公尺；p95 絕對誤差 ≤ 0.40 公尺；±0.20 公尺帶內時間 ≥ 80% | 沿唯一 `person_path.yaml` 路徑直行／轉彎分組，噪聲、NLOS、掉訊條件分開報告 |
-| 過近事件 | 正常路徑 0 次；故障注入逐次列出次數及持續秒數 | 人物突然靠近，另以觸發與停止延遲驗證保護；人物持續主動接近造成的過近不等於車體仍在移動 |
-| 遺失／恢復 | 受控重新出現後須恢復；總重新取得時間暫定 ≤ 2 秒，pending=0 | 掉訊、UWB 過期、重新出現；目前時間從 LOST 開始，包含注入的不可見時間，測試設計須限制該時間並另保存重新出現時刻 |
-| 命令／實際停止延遲 | 每事件 ≤ 0.30／≤ 0.80 秒，兩種 pending 均為 0 | 過近、遺失、UWB 過期、障礙、雷射失效、急停、命令逾時分開注入；後兩項待模式管理器／看門狗實作 |
+| 命令／實際停止延遲 | 每事件 ≤ 0.30／≤ 0.80 秒，兩種 pending 均為 0 | 分開驗證障礙、雷射失效、急停及命令逾時 |
 
-停止驗收建議命令與里程計至少 20 Hz，記錄觸發前移動及觸發後至少 2 秒；離散結果仍可能有一個取樣週期的不確定性。重新取得及安全停止應跨正常追蹤、轉彎與前方障礙場景，所有控制流程維持互斥。本文件不修改控制器，也不代表 ROS／Gazebo、跨架構或硬體驗收。
 
 ## CSV／JSONL 格式與命令
 
@@ -95,22 +73,18 @@
 | type | 必填欄位（除 type,t） | 可省略欄位／用途 |
 | --- | --- | --- |
 | `navigation` | `episode,success,goal_x,goal_y,goal_yaw,x,y,yaw` | 同回合每列重複相同目標及最終結果；episode 為非空字串，success 為 JSON 布林或精確 `true`／`false` 字串，CSV 用小寫字串 |
-| `pose` | `x,y,yaw` | `person_x,person_y` 成對提供，僅這個資料流計算間距；導航樣本不自動合併 |
-| `distance` | `distance` | 真值中心跟隨距離 |
-| `state` | `state` | 精確大寫狀態字串 |
+| `pose` | `x,y,yaw` | 可加 `pedestrians` JSON 陣列，每筆提供 `x,y,radius` |
 | `cmd` | `linear,angular` | 最終底盤命令，包含旋轉 |
 | `odom` | `linear,angular` | 實測速度，包含旋轉 |
-| `trigger` | `event` | 觸發原因字串，例如 estop、too_close、obstacle、lost、uwb_stale、laser_stale、command_timeout |
+| `trigger` | `event` | 觸發原因字串，例如 estop、obstacle_guard_stop、obstacle_guard_stale |
 
 最小 CSV 範例（完整導航資料還須依上表增加欄位）：
 
 ```csv
-type,t,distance,state,linear,angular,event
-distance,0,1.2,,,,
-state,0,,FOLLOWING,,,
-trigger,1,,,,,estop
-cmd,1.2,,,0,0,
-odom,1.6,,,0.01,0.02,
+type,t,linear,angular,event
+trigger,1,,,estop
+cmd,1.2,0,0,
+odom,1.6,0.01,0.02,
 ```
 
 JSONL 導航範例（兩列同回合，離線補記最終結果）：
@@ -132,7 +106,6 @@ PYTHONPATH=ros2_ws/src/shopping_zone_manager \
 
 套件安裝後同樣參數可用 `eval_report`（console_scripts）執行；世界檔使用明確路徑，不依賴 ament 或 ROS 套件搜尋。輸出前綴會附加 `.json` 及 `.md`（上例為 `/tmp/evaluation.json`、`/tmp/evaluation.md`），目錄須已存在，同名前綴會覆寫。JSON 包含完整每回合／每事件資料、參數及來源路徑；Markdown 以欄位路徑列出相同資料。
 
-可調參數：`--target`、`--band`、`--too-close`、`--length`、`--width`、`--person-radius`、`--linear-threshold`、`--angular-threshold`，預設值如上。錯誤輸入回傳非零結束碼；輸入驗證在寫入報表前完成。
 
 ## 後續錄製介面的預期對應
 
@@ -141,15 +114,12 @@ PYTHONPATH=ros2_ws/src/shopping_zone_manager \
 | 預期來源 | 紀錄欄位 | 注意事項 |
 | --- | --- | --- |
 | NavigateToPose 目標、結果與對齊的車體位姿 | `navigation` 的 episode、success、goal_*、x/y/yaw | 一次動作一回合，保留取消／拒絕／失敗／逾時；以目標送出到終態的姿態邊界取樣，座標須一致 |
-| `/odom` 的 pose，或 `/simulation/poses` 的車體真值 | `pose` 的 x/y/yaw；導航另轉入目標框架 | 預設 `/odom` 為 EKF 估測；真值須使用 `/sim/ground_truth_odom` |
-| `/uwb/person_ground_truth` 或 `/simulation/poses` 的人物真值 | `pose` 的 person_x/person_y，並計算 `distance` | 轉成與車體相同的世界框架並同步；解析人物路徑真值與 Gazebo 模型實際到位可能有時間差 |
-| `/follow/state` | `state` | 使用接收的模擬時間，保留狀態變化與取樣終點 |
+| `/sim/ground_truth_odom` 的車體真值 | `pose` 的 x/y/yaw；導航另轉入目標框架 | 預設 `/odom` 為 EKF 估測；真值須使用 `/sim/ground_truth_odom` |
 | 最終 `/cmd_vel` 的 linear.x／angular.z | `cmd` 的 linear/angular | 輸入為底盤最終命令；Nav2 上游 `/cmd_vel_nav` 不代表底盤實際收到的命令 |
 | `/odom` 的 twist | `odom` 的 linear/angular | planar linear 使用 hypot(vx,vy)，angular 使用 wz；不要把 cmd 當量測速度 |
 | 故障注入器、急停、看門狗及狀態轉換 | `trigger` 的 event | 需獨立標記實際觸發時刻；若從狀態字串產生，延遲只代表狀態公布之後的反應，不包含狀態偵測之前的延遲 |
 | `/clock`、訊息 header、`/tf` | t 及離線框架對齊 | 無 header 的狀態／命令使用模擬接收時間並記錄其限制；重啟與倒退時間必須分檔 |
 
-UWB 估測位置誤差仍使用既有 `shopping_uwb_follow/follow_metrics.py` 與 `/uwb/estimate_error`；本指標的跟隨距離誤差評估控制結果，兩者應分開呈現。後續情境變化須由 Gazebo 套件的情境載入器解析，本次執行人物模型與 UWB 共用一份路徑檔（default 仍為 `config/person_path.yaml`）。
 
 ## rosbag 記錄、轉換與可重現流程
 
@@ -161,11 +131,10 @@ UWB 估測位置誤差仍使用既有 `shopping_uwb_follow/follow_metrics.py` �
 | `/sim/ground_truth_odom` | `nav_msgs/msg/Odometry` | 世界位姿、真值速度、導航路徑與邊界 |
 | `/odom` | `nav_msgs/msg/Odometry` | 保留估測里程計供診斷；不代替真值 |
 | `/cmd_vel` | `geometry_msgs/msg/Twist` | 最終命令 `cmd`，非上游 Nav2 命令 |
-| `/uwb/person_ground_truth` | `geometry_msgs/msg/PointStamped` | 依唯一 `person_path.yaml` 產生的人物路徑真值 |
-| `/uwb/target` | `geometry_msgs/msg/PointStamped` | 保留車體座標估測供診斷；不代替人物真值 |
-| `/follow/state` | `std_msgs/msg/String` | `state` 與保護狀態進入事件 |
 | `/shopping/zone_status` | `std_msgs/msg/String` | 區域導航回合生命週期 |
 | `/mode_manager/state` | `std_msgs/msg/String` | ESTOP 進入事件 |
+| `/sim/pedestrians` | `geometry_msgs/msg/PoseArray` | 行人世界真值與足跡間距 |
+| `/safety/obstacle_state` | `std_msgs/msg/String` | 障礙 STOP 與雷射 STALE 事件 |
 | `/sim/fault_status` | `std_msgs/msg/String` | 僅故障模式存在；保留注入狀態供診斷 |
 
 這些流程不需 `/scan`、`/tf`、`/tf_static` 或 action feedback；額外錄製的 topic 僅保留於 bag，不自動成為指標。`/sim/fault_status` 不是保護偵測事件，不直接拿來算停止觸發。此工具沒有新增控制、硬體連線或故障注入。
@@ -176,24 +145,20 @@ UWB 估測位置誤差仍使用既有 `shopping_uwb_follow/follow_metrics.py` �
 
 純模組 `bag_converter.py` 先依來源時間排序，處理接收順序與 header 順序不同；同 topic 的真值時間重複拒絕。沒有 header 的命令／狀態可能共用 recorder 的同一個時鐘 tick，因此其他 topic 同時刻採最後一筆，合併數量列於 `.meta.json`；無法量測 tick 內的先後延遲。區域導航生命週期保留同 tick 的原始先後順序。狀態來源同時觸發時合併原因為一筆 `trigger`，以符合既有指標的嚴格時間規則。
 
-人物與車體都須為 `sim_world`。車體真值取樣時，人物位置以左右兩筆線性內插對齊；導航起訖邊界同樣內插車體真值，yaw 使用最短角差。每側時間差不得超過 `--max-skew`（預設 0.15 秒），不外推。`pose` 永遠使用車體真值；人物無法配對時省略成對欄位並統計缺樣數。有 follow 狀態才產生 `distance`；開頭／結尾未配對區間不延伸，內部配對缺口或距離取樣間隔超過兩倍同步上限會拒絕轉換，須分割評估區間，避免距離指標跨缺口保留舊值。這是對原始列格式要求「先同步」的前處理，原有評估器仍不自行插值。
 
 ### 可還原與不可還原的觀測
 
-- `navigation`：使用 `PENDING: Requested NAME` 建立回合，目標讀取當次保存的 zones YAML；SUCCEEDED 為成功，ABORTED／CANCELED／REJECTED／TIMEOUT 為失敗。ACTIVE 的進度文字不另開回合。沒有終態時，在最後車體真值時刻補記失敗截止，識別碼列入 `cutoff_episodes`；不是宣稱 Nav2 回傳失敗。缺少邊界真值、未知區域或重疊回合立即報錯。錄製中途才看到 ACTIVE／CANCELING 也會報錯；孤立終態只列入 `ignored_zone_statuses`，不可拿這類 bag 計算完整成功率。UNKNOWN_ZONE／UNAVAILABLE 在目標送出前即失敗，沒有可對應目標，不產生回合。RViz 直接目標、跟隨的 Nav2 handoff 及其他 action client 沒有區域狀態，不能從此清單還原其導航回合。
+- `navigation`：使用 `PENDING: Requested NAME` 建立回合，目標讀取當次保存的 zones YAML；SUCCEEDED 為成功，ABORTED／CANCELED／REJECTED／TIMEOUT 為失敗。ACTIVE 的進度文字不另開回合。沒有終態時，在最後車體真值時刻補記失敗截止，識別碼列入 `cutoff_episodes`；不是宣稱 Nav2 回傳失敗。缺少邊界真值、未知區域或重疊回合立即報錯。錄製中途才看到 ACTIVE／CANCELING 也會報錯；孤立終態只列入 `ignored_zone_statuses`，不可拿這類 bag 計算完整成功率。UNKNOWN_ZONE／UNAVAILABLE 在目標送出前即失敗，沒有可對應目標，不產生回合。RViz 直接目標及其他 action client 沒有區域狀態，不能從此清單還原其導航回合。
 - 地圖目標要先以明確 `--map-world-transform X Y YAW` 轉入真值世界。轉換器沒有 TF 推算功能；`eval-bag` 固定傳入 `(0,0,0)`，僅適用目前世界起點、初始 yaw 與 map 原點一致的固定程序。自訂地圖、重新定位或變更起點必須自行提供經驗證的剛體對齊，並使用手動轉換命令。參數保存在轉換中繼資料；估測漂移不會拿來修正世界真值。
-- `pose`／`distance`：車體矩形間距與真值中心跟隨距離；人物資料是路徑模型真值，仍非 Gazebo 人物模型實際到位量測。`/uwb/target` 是 base_link 估測，這裡不計 UWB 位置估測誤差。
-- `state`：取冒號前的大寫狀態，保留每次取樣。`trigger` 由進入 LOST／TOO_CLOSE／OBSTACLE_STOP 或 ESTOP 產生；重複同狀態不重開事件。LOST 無法區分 UWB 過期或掉訊；OBSTACLE_STOP 無法區分障礙、雷射失效或里程計保護。延遲從狀態發布後開始，不含故障注入到偵測的時間；首次觀測已在保護狀態也計一次。
-- `cmd` 為最終 `/cmd_vel`；`odom` 列刻意使用 `/sim/ground_truth_odom` 的平面線速度與 yaw 角速度，以免 EKF 或故障凍結影響實際停止量測。無命令或真值時保留 pending，不補零。獨立看門狗目前沒有逾時狀態 topic，因此無法還原 `command_timeout`；沒有獨立事件的雷射／UWB 過期也不能聲稱量到各自觸發延遲。
+- `cmd` 為最終 `/cmd_vel`；`odom` 列刻意使用 `/sim/ground_truth_odom` 的平面線速度與 yaw 角速度，以免 EKF 或故障凍結影響實際停止量測。無命令或真值時保留 pending，不補零。獨立看門狗目前沒有逾時狀態 topic，因此無法還原 `command_timeout`；雷射失效可從障礙防護的 STALE 狀態重建。
 
 空 bag 可輸出空 JSONL，報告為無資料，不表示通過。`.meta.json` 保存來源、輸入 topic 數量、同步上限、最大車體真值取樣間隔、缺樣、同時間合併、截止與孤立狀態數；必須和 JSON／Markdown 報告一起保存。工具目前會在記憶體載入及排序一次紀錄，適合固定時長評估，不適合無上限長期錄製。
 
 ### 固定程序、回放與比較
 
-1. 保存 Git 版本、使用的 zones YAML、人物唯一 `shopping_robot_gazebo/config/person_path.yaml`、控制參數、世界檔及 launch 參數。每次重新啟動模擬，使用相同預設起點與 `odom_source:=ekf`、`use_mux:=true`；不可在錄製中重設模擬時間。
+1. 保存 Git 版本、使用的 zones YAML、控制參數、世界檔及 launch 參數。每次重新啟動模擬，使用相同預設起點與 `odom_source:=ekf`、`use_mux:=true`；不可在錄製中重設模擬時間。
 2. 導航：終端機 A 執行 `./scripts/dev.sh guide`，等待定位及 Nav2 就緒；B 執行 `./scripts/dev.sh record guide1 --duration 120`。確認錄製就緒後，C 依序執行 `./scripts/dev.sh goto drinks --timeout 30`、`goto snacks --timeout 30`、`goto entrance --timeout 30`，每次等前一筆結束。若到期仍未結束會列為失敗截止，不能排除重跑以美化成功率。
-3. 停止 guide 後重新開模擬：A 執行 `./scripts/dev.sh follow`，B 執行 `./scripts/dev.sh record follow1 --duration 120`。人物僅沿既有 `person_path.yaml`，不另建路徑來源。保存錄製起始模擬秒數；人工啟動不能保證人物相位完全相同。自然情境可能沒有保護事件，事件數 0 不是停止驗收。故障比較需另固定既有注入排程並保存參數。
-4. 等 recorder 結束，再執行 `./scripts/dev.sh eval-bag guide1` 與 `./scripts/dev.sh eval-bag follow1 --target 1.0`。報表位於對應 bag 目錄。也可直接在 compute 執行：
+3. 等 recorder 結束，再執行 `./scripts/dev.sh eval-bag guide1`。報表位於對應 bag 目錄。也可直接在 compute 執行：
 
    ```bash
    ros2 run shopping_zone_manager bag_to_eval /repo/bags/guide1 \
@@ -204,36 +169,21 @@ UWB 估測位置誤差仍使用既有 `shopping_uwb_follow/follow_metrics.py` �
      --output /repo/bags/guide1/report
    ```
 
-5. 回放僅在停止所有模擬、Nav2、跟隨及其他底盤命令來源後，於獨立 ROS domain 使用 `ros2 bag play /repo/bags/guide1`。bag 已錄 `/clock`，不要另加 `--clock` 產生第二個時鐘；也不要與現場 Gazebo 並播。此回放用於觀察已錄資料，離線轉換不需啟動任何 ROS 節點，也不會重送導航目標。
-6. 以相同程序產生 guide2／follow2，先比對 `.meta.json` 的涵蓋程度、缺樣、截止回合及報告 parameters，再按相同區域順序比較 success_rate、逐回合 duration／path_length／final_position_error，以及跟隨 RMSE、帶內時間比例與停止 pending／每事件延遲。可用 `diff -u bags/guide1/report.json bags/guide2/report.json` 檢視完整差異（source 路徑必然不同）。不同資料覆蓋率不可只比平均數。
+4. 回放僅在停止所有模擬、Nav2 及其他底盤命令來源後，於獨立 ROS domain 使用 `ros2 bag play /repo/bags/guide1`。bag 已錄 `/clock`，不要另加 `--clock` 產生第二個時鐘；也不要與現場 Gazebo 並播。此回放用於觀察已錄資料，離線轉換不需啟動任何 ROS 節點，也不會重送導航目標。
+5. 以相同程序產生 guide2，先比對 `.meta.json` 的涵蓋程度、缺樣、截止回合及報告 parameters，再按相同區域順序比較 success_rate、逐回合 duration／path_length／final_position_error，以及停止 pending／每事件延遲。可用 `diff -u bags/guide1/report.json bags/guide2/report.json` 檢視完整差異（source 路徑必然不同）。不同資料覆蓋率不可只比平均數。
 
 Gazebo 排程、DDS 傳遞、Nav2 規劃、錄製起點與人物相位仍有非決定性；固定種子不保證逐位元相同。應重複多次並保留失敗，這份程序不是自動通過判準，也不代表容器或硬體已驗收。
 
 
-## 純 Python 跟隨閉迴路診斷（2026-10-24 歷史實驗）
-
-本節保留合併前分支的歷史實驗。腳本明確啟用前饋 1.0 與距離保持 0.04／0.08 公尺；執行時控制器預設不啟用這些實驗參數，依 develop 的比例控制運作。下列量測不能當作合併後 Gazebo 驗收。
-
-`scripts/eval/follow_loop_sim.py` 的距離使用 `follow_metrics.evaluate_series`，距離誤差使用 `evaluation_metrics.stats(abs(distance-follow_distance))`，直線／轉彎使用既有 `segment_kind`。誤差平均為平均絕對誤差，RMSE 與帶正負距離誤差的 RMSE 相同；不使用「平均距離減目標」替代平均絕對誤差。沒有修改 `follow-eval` 的定義或預設門檻。
-
-預設讀取同一份路徑的完整循環，初始車體 `(0, 0, 0)`，包含啟動暫態，控制／仲裁／看門狗 20 Hz、UWB 與雷射 10 Hz。使用無雜訊 UWB 位置加既有 EMA、理想里程計與單輪車運動學。`--world` 直接解析 SDF 軸向碰撞盒，加入人物半徑 0.25 m，雷射原點前移 0.18 m，以 181 條射線近似實際 720 條雷射，沿用前方停止、側向淨空、LOS 與遲滯純邏輯。模型在 LOS 鎖定時保持零速，沒有執行 Nav2 交接或替車體重設位置；不包含 SLAM、TF／服務排程、接觸動力學、噪聲或掉包。`without_controller_accel` 只移除控制器加速度限制，管線的速度／加速度限制仍存在。
-
-JSON 的 `all` 保留所有同步樣本；`eligible` 僅保留控制器為 FOLLOWING、原始 LOS 暢通且 LOS 鎖定已解除的樣本，`excluded.safety_stop` 優先於 `excluded.occluded` 計數，兩者互斥。`eligible_fraction` 是有效樣本比例，`segments_distance_error_m` 只分類有效樣本。`limits` 另列減速、朝向閘控及人物快於瞬時速度上限的樣本數，以及最終命令最大速度。這些排除條件只用於離線閉迴路診斷，線上 `follow-eval` 仍保留遮蔽、Nav2 與停止期間的真實距離，不能直接拿有效區間結果宣稱線上驗收通過。
-
-此次單圈 94.857 s（20 Hz 取樣 1898 筆），無障礙修正版距離誤差平均 0.053 m／RMSE 0.109 m；SDF 情境有效區間為 0.171 m／0.198 m（1316 筆，69.3%），但全程平均距離仍為 1.807 m。目標是有效區間平均誤差 <0.5 m、RMSE <1.0 m；全程追蹤與貨架末端繞行仍需容器驗證。
-
-人物補償測試用相同解析路徑建立「服務延遲＋位置保持」合成訊號，使用原 `sync_report` 的誤差與延遲搜尋，沒有把補償加到參考真值或模型觀測時間。服務延遲 0.20／0.25／0.30 s、命令週期 0.05 s、補償 0.30 s 的合成案例均須通過平均誤差 <0.05 m、延遲絕對值 <0.1 s；這只驗證補償邏輯，不能證明 Fortress 執行時延遲固定或已通過同步檢查。
 ## 模擬情境與動態行人
 
 七種情境與逐步操作見 [模擬情境驗收程序](SCENARIOS.md)。每個情境獨立錄製，保存名稱、YAML、人物路徑、程式版本、啟動參數、目標及送出時的 `/clock`。行人延遲與主要人物軌跡採世界模擬秒；DDS 啟動或人工送目標時機仍可能影響相遇，沒有相遇的紀錄不能算穿越／讓行驗收通過。
 
-固定錄製清單新增 `/sim/pedestrians`（`geometry_msgs/PoseArray`）。轉換器要求 `sim_world` 與固定非空人數／順序，拒絕重複真值時間；各行人以最多每側 0.15 秒的有界內插配對車體真值，不外推。JSONL `pose` 新增 `pedestrians: [{x,y,radius}, ...]`，同時計算主要人物及所有行人的邊界間距，`person_min` 取其中最小值；`person_sample_count` 計算具有至少一個人物的車體樣本數。主要人物跟隨距離與停止事件維持原定義，動態行人不成為跟隨目標。PoseArray 不帶半徑，提供的七種情境皆為 0.25 公尺；自訂尺寸要以 `bag_to_eval --pedestrian-radius R` 指定保守的最大半徑，不可直接沿用固定包裝指令。
 
 轉換器 `.meta.json` 的 `missing_pedestrian_samples` 記錄有行人 topic 但無法完整同步的車體樣本。需確認 `input_counts` 有該 topic、人數符合情境，且驗收區間沒有缺樣；完全缺 topic 時數字仍可能是 0，不能當作有覆蓋。首尾缺樣應明確裁切與註記，內部缺樣不得宣告安全通過。仍採離散幾何間距，未增加接觸感測器或連續掃掠碰撞偵測；PASS 至少要求靜態及人物最小間距皆 > 0，建議沿用 > 0.10 公尺的較嚴門檻。
 
 `eval-bag` 的固定 `--map-world-transform 0 0 0` 與 `loc-check` 直接比較真值，都假設標準地圖的 map 與 Gazebo `sim_world` 原點、朝向一致。出生姿態不是 map→world 轉換：`alt_start` 仍使用同一標準地圖，EKF 初始化在世界中的 `(-2.4,0,π/2)`，AMCL 及定位工具也使用此 map 姿態。新建圖或自訂地圖須先核對座標；不一致時手動呼叫 `bag_to_eval --map-world-transform X Y YAW`，`loc-check` 目前沒有自訂轉換功能，不可直接用於該地圖。
 
-導航案例每目標須在 90 秒內 SUCCEEDED，且有真值核對最終位置；遭行人擋住時需觀察減速、等待或安全繞行與行人離開後恢復。`follow_stop_go` 起始人物中心距離 0.58 公尺，低於既有 0.60 公尺過近門檻且高於矩形前緣加人物半徑的 0.55 公尺接觸距離；應記錄 TOO_CLOSE 與零 Twist，再觀察人物離開後恢復。初始已停不能代替行進中的煞停驗收，須另執行既有 `fault-check`；障礙、過近及急停驗收均須檢查 linear 與 angular。未調整控制器，既有行為若未達門檻應記為失敗。
 
 ## 障礙防護觀測（階段 4）
 
@@ -276,9 +226,3 @@ JSON 的 `all` 保留所有同步樣本；`eligible` 僅保留控制器為 FOLLO
 ros2 run shopping_zone_manager eval_verify guide1
 ros2 run shopping_zone_manager eval_summary guide1 guide2 --output /repo/bags/guide-summary
 ```
-
-## 即時跟隨評估的目標辨識與移動恢復
-
-`follow-eval` schema 2 保留原 `reacquire`：新鮮估測至 FOLLOWING 的 2 秒門檻不變。另增 `target_reacquire`，允許 FOLLOWING、TOO_CLOSE、OBSTACLE_STOP、BLOCKED_WAIT、NAV2_HANDOFF 表示已辨識到仍新鮮的目標；IDLE／LOST 不算成功。兩者分開列出 `tracking_s`／`tracking_state` 與 `following_s`，不能將持續安全停車當作恢復移動，也不能用新指標覆蓋原門檻失敗。原離線 `state_metrics` 的定義保持不變。
-
-過近停止仍檢查真值速度／角速度。腳本人沿指定路徑穿入已停止車體時，零命令不保證外力下真值完全不動；此時須保留真值失敗、命令與幾何接觸證據，不能放寬速度門檻或移除碰撞來通過。本次 stop-go／turns 的原始輪次即觀察到零命令期間的接觸微動。

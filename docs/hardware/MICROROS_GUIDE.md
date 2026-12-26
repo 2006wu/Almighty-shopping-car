@@ -50,7 +50,7 @@ PTY 用 `pty.openpty()` 動態建立，兩端都在程序內，不指定或掃�
 整合既有模擬時另開一個流程即可：
 
 ```bash
-./scripts/dev.sh follow mcu_comm:=true
+./scripts/dev.sh guide mcu_comm:=true
 # 或
 ./scripts/dev.sh guide mcu_comm:=true
 ```
@@ -75,7 +75,7 @@ docker compose -f docker/docker-compose.yaml --profile comm logs -f microros_age
 
 ### 3.1 不用板子的 XRCE-DDS 端到端驗收
 
-先停止 Gazebo、follow、guide、`comm-sim` 與其他通訊 launch；同一 ROS domain 只執行這一組流程。於 repo 根目錄執行：
+先停止 Gazebo、guide、`comm-sim` 與其他通訊 launch；同一 ROS domain 只執行這一組流程。於 repo 根目錄執行：
 
 ```bash
 ./scripts/dev.sh up

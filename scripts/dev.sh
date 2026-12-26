@@ -24,7 +24,7 @@ Usage: ./scripts/dev.sh COMMAND [ARGS...]
   colcon-build             Build ROS packages
   colcon-test              Test packages and report results
   test                     Run ROS-free Python tests in compute
-  split-up [guide|follow] [ARGS...]  Start role containers (simulation only)
+  split-up [guide] [ARGS...]  Start role containers (simulation only)
   split-down              Stop role containers and optional profiles
   split-status            Show split/profile container status
   split-logs SERVICE      Follow one role's logs
@@ -37,17 +37,14 @@ Usage: ./scripts/dev.sh COMMAND [ARGS...]
   sim [LAUNCH_ARGS...]     Headless simulation
   mapping | slam [LAUNCH_ARGS...]    Simulation and online mapping
   guide | nav [LAUNCH_ARGS...]     Simulation, localization/mapping, Nav2, zones
-  follow [LAUNCH_ARGS...]  Simulation, UWB estimator and enabled controller
   goto ZONE [--timeout S] | zones  Navigate to a zone or list zones
   cancel                   Request cancellation of the current zone goal
   nav-check [ARGS...]       Run simulated navigation action checks
   map-tour [NAME]          Run mapping tour and save maps (default: supermarket)
   loc-check [ROS_ARGS...]   Check all zones against simulation truth
-  mode MODE | estop | reset  Request idle/guide/follow/teleop/estop/reset
-  person-sync-check [ARGS...]  Compare person model, UWB truth and shared path
-  follow-eval [ARGS...]     Measure latency, turns, near stops and reacquisition
+  mode MODE | estop | reset  Request idle/guide/teleop/estop/reset
   yaw-check [ARGS...]      Measure yaw/speed against a running plain sim
-  fault-check [ARGS...]    Verify faults against a running opt-in follow sim
+  fault-check [ARGS...]    Verify faults against a running opt-in navigation sim
   record NAME [--duration S] [--meta KEY=VALUE] [TOPICS...]  Record evaluation bag (wall seconds)
   eval-bag NAME [ARGS...]  Convert bag and write report.json/report.md
   eval-verify NAME        Reconvert and compare stored evaluation
@@ -71,18 +68,16 @@ EOF
   down) "${compose[@]}" down ;;
   status) "${compose[@]}" ps -a ;;
   split-up)
-    split_mode="guide"
-    if [[ "${1:-}" == guide || "${1:-}" == follow ]]; then split_mode="$1"; shift; fi
+    if [[ "${1:-}" == guide ]]; then shift; fi
     for arg in "$@"; do
       [[ "$arg" != *$'\n'* ]] || { echo 'Newlines are not allowed in split arguments' >&2; exit 2; }
       case "$arg" in
-        mcu_transport:=sim_ros|mcu_transport:=agent|headless:=*|odom_source:=*|nav2_stack:=*|slam_mode:=*|map:=*|fault_injection:=*|fault_schedule:=*|route_around:=*|person:=*) ;;
+        mcu_transport:=sim_ros|mcu_transport:=agent|headless:=*|odom_source:=*|nav2_stack:=*|slam_mode:=*|map:=*|fault_injection:=*|fault_schedule:=*) ;;
         *) echo "Unsupported split argument: $arg" >&2; exit 2 ;;
       esac
     done
     # Recreate the idle namespace owner so old foreground launches cannot survive.
     "${compose[@]}" --profile split --profile comm --profile record down
-    export SPLIT_MODE="$split_mode"
     SPLIT_LAUNCH_ARGS="$(printf '%s\n' "$@")"
     export SPLIT_LAUNCH_ARGS
     "${compose[@]}" --profile split up -d compute sim localization navigation app display
@@ -142,9 +137,6 @@ EOF
   sim) run xvfb-run -a -n 50 ros2 launch shopping_robot_gazebo sim.launch.py "$@" ;;
   mapping|slam) run xvfb-run -a -n 50 ros2 launch shopping_robot_bringup mapping.launch.py "$@" ;;
   guide|nav) run xvfb-run -a -n 50 ros2 launch shopping_robot_bringup guide.launch.py "$@" ;;
-  follow) run xvfb-run -a -n 50 ros2 launch shopping_robot_bringup follow.launch.py "$@" ;;
-  person-sync-check) run ros2 run shopping_uwb_follow person_sync_check "$@" --ros-args -p use_sim_time:=true ;;
-  follow-eval) run ros2 run shopping_uwb_follow follow_eval "$@" --ros-args -p use_sim_time:=true ;;
   yaw-check) run python3 /repo/scripts/checks/yaw_rate_check.py "$@" ;;
   fault-check) run python3 /repo/scripts/eval/fault_check.py "$@" ;;
   goto)
@@ -161,7 +153,7 @@ EOF
     else
       [[ $# == 0 ]] || { echo 'No arguments expected' >&2; exit 2; }
     fi
-    case "$mode_request" in idle|guide|follow|teleop|estop|reset) ;; *) echo 'Invalid mode' >&2; exit 2 ;; esac
+    case "$mode_request" in idle|guide|teleop|estop|reset) ;; *) echo 'Invalid mode' >&2; exit 2 ;; esac
     run ros2 topic pub --once /mode_manager/request std_msgs/msg/String "{data: '$mode_request'}"
     ;;
   record) run python3 /repo/scripts/eval/record_bag.py "$@" ;;

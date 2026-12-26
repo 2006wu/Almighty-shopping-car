@@ -16,47 +16,6 @@ def keywords(call):
     return {kw.arg: kw.value for kw in call.keywords}
 
 
-def test_person_is_opt_in_and_gates_mover_and_pose_service():
-    path = SRC/'shopping_robot_gazebo/launch/sim.launch.py'
-    declaration = next(c for c in calls(path, 'DeclareLaunchArgument')
-                       if ast.literal_eval(c.args[0]) == 'person')
-    assert ast.literal_eval(keywords(declaration)['default_value']) == 'false'
-    mover = next(c for c in calls(path, 'Node')
-                 if isinstance(keywords(c).get('executable'), ast.Constant)
-                 and keywords(c)['executable'].value == 'person_path_node')
-    condition = keywords(mover)['condition']
-    assert condition.func.id == 'IfCondition'
-    assert condition.args[0].func.id == 'LaunchConfiguration'
-    assert ast.literal_eval(condition.args[0].args[0]) == 'person'
-    bridge = next(c for c in calls(path, 'Node')
-                  if isinstance(keywords(c).get('name'), ast.Constant)
-                  and keywords(c)['name'].value == 'person_pose_service_bridge')
-    assert ast.literal_eval(keywords(bridge)['arguments']) == [
-        '/world/supermarket/set_pose@ros_gz_interfaces/srv/SetEntityPose']
-    assert ast.literal_eval(keywords(bridge)['condition'].args[0].args[0]) == 'person'
-
-
-def test_bringup_person_arguments_and_evaluation_node():
-    for name in ('mapping', 'guide', 'follow'):
-        path = SRC/f'shopping_robot_bringup/launch/{name}.launch.py'
-        person_values = [value for node in ast.walk(ast.parse(path.read_text()))
-                         if isinstance(node, ast.Dict)
-                         for key, value in zip(node.keys, node.values)
-                         if isinstance(key, ast.Constant) and key.value == 'person']
-        assert len(person_values) == 1
-        value = person_values[0]
-        if name == 'follow':
-            assert ast.literal_eval(value) == 'true'
-            assert any(isinstance(n, ast.Constant) and n.value == 'uwb_eval_node'
-                       for n in ast.walk(ast.parse(path.read_text())))
-        else:
-            assert value.func.id == 'LaunchConfiguration'
-            assert ast.literal_eval(value.args[0]) == 'person'
-            declaration = next(c for c in calls(path, 'DeclareLaunchArgument')
-                               if ast.literal_eval(c.args[0]) == 'person')
-            assert ast.literal_eval(keywords(declaration)['default_value']) == 'false'
-
-
 def test_ament_python_packages_enable_pytest():
     for path in SRC.glob('*/setup.py'):
         setup, = calls(path, 'setup')
@@ -74,29 +33,11 @@ def test_pytest_files_do_not_import_rclpy():
             assert all(name.split('.')[0] != 'rclpy' for name in modules), path
 
 
-def test_follow_navigation_handoff_wiring_and_dependencies():
-    import xml.etree.ElementTree as ET
-    path = SRC/'shopping_robot_bringup/launch/follow.launch.py'
-    text = path.read_text()
-    assert "get_package_share_directory('shopping_robot_navigation')" in text
-    assert '/launch/navigation.launch.py' in text
-    assert 'zone_navigator' not in text
-    for name, default in [('slam_mode', 'mapping'), ('map', ''), ('route_around', 'true')]:
-        declaration = next(c for c in calls(path, 'DeclareLaunchArgument')
-                           if ast.literal_eval(c.args[0]) == name)
-        assert ast.literal_eval(keywords(declaration)['default_value']) == default
-        assert f"LaunchConfiguration('{name}')" in text
-    assert "'route_around': ParameterValue(LaunchConfiguration('route_around'), value_type=bool)" in text
-    root = ET.parse(SRC/'shopping_uwb_follow/package.xml').getroot()
-    dependencies = {el.text for el in root.findall('exec_depend')}
-    assert {'nav2_msgs', 'tf2_ros', 'action_msgs'} <= dependencies
-
-
 def test_odom_source_is_declared_and_forwarded():
     paths = [SRC/'shopping_robot_gazebo/launch/sim.launch.py',
              SRC/'shopping_robot_description/launch/display.launch.py',
              *(SRC/f'shopping_robot_bringup/launch/{name}.launch.py'
-               for name in ('mapping', 'guide', 'follow'))]
+               for name in ('mapping', 'guide'))]
     for path in paths:
         declaration = next(c for c in calls(path, 'DeclareLaunchArgument')
                            if ast.literal_eval(c.args[0]) == 'odom_source')
@@ -172,11 +113,6 @@ def test_tf_ownership_for_both_expanded_modes():
 
 
 def test_truth_consumers_and_navigation_odom():
-    evaluation = (SRC/'shopping_uwb_follow/shopping_uwb_follow/uwb_eval_node.py').read_text()
-    assert "Odometry, '/sim/ground_truth_odom'" in evaluation
-    assert "msg.header.frame_id != 'sim_world'" in evaluation
-    simulation = (SRC/'shopping_uwb_follow/shopping_uwb_follow/uwb_sim_node.py').read_text()
-    assert "'/simulation/poses'" in simulation
     import yaml
     nav = yaml.safe_load((SRC/'shopping_robot_navigation/config/nav2_params.yaml').read_text())
     assert nav['velocity_smoother']['ros__parameters']['odom_topic'] == '/odom'

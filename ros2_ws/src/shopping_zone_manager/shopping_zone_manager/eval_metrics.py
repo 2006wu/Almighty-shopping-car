@@ -186,51 +186,6 @@ def clearance_metrics(records, boxes, length=0.6, width=0.5, person_radius=0.25)
                 person_min=min(person, default=None), minimum=min(static+person, default=None))
 
 
-def follow_metrics(records, target=1.0, band=0.2, too_close=0.6):
-    """Distance statistics are sample weighted; durations use left-hold intervals."""
-    target, band, too_close = positive(target), positive(band, True), positive(too_close)
-    rows = series(records, ('distance',))
-    if any(row['distance'] < 0 for row in rows):
-        raise ValueError('Distance cannot be negative')
-    errors = [row['distance']-target for row in rows]
-    duration = rows[-1]['t']-rows[0]['t'] if rows else 0.0
-    in_band = close_duration = 0.0
-    events, was_close = 0, False
-    for index, row in enumerate(rows):
-        dt = rows[index+1]['t']-row['t'] if index+1 < len(rows) else 0.0
-        close = row['distance'] <= too_close
-        events += int(close and not was_close)
-        was_close = close
-        close_duration += dt if close else 0
-        in_band += dt if target-band <= row['distance'] <= target+band else 0
-    return dict(sample_count=len(rows), duration=duration,
-                mean_error=statistics.mean(errors) if errors else None,
-                mean_absolute_error=statistics.mean(map(abs, errors)) if errors else None,
-                rmse=math.sqrt(statistics.mean(e*e for e in errors)) if errors else None,
-                p95_absolute_error=summary(map(abs, errors))['p95'],
-                time_fraction_in_band=in_band/duration if duration else None,
-                too_close_count=events, too_close_duration=close_duration)
-
-
-def state_metrics(records):
-    """Count LOST entries and subsequent FOLLOWING recoveries; repeats do not reset."""
-    rows = series(records)
-    lost_at, events, recovered, durations = None, 0, 0, []
-    for row in rows:
-        state = row.get('state')
-        if not isinstance(state, str) or not state.strip():
-            raise ValueError('Expected a nonempty state string')
-        if state == 'LOST' and lost_at is None:
-            lost_at = row['t']
-            events += 1
-        elif state == 'FOLLOWING' and lost_at is not None:
-            durations.append(row['t']-lost_at)
-            recovered += 1
-            lost_at = None
-    return dict(lost_count=events, reacquire_count=recovered,
-                pending_lost_count=int(lost_at is not None), reacquire_time=summary(durations))
-
-
 def stop_metrics(triggers, commands, odometry, linear_threshold=0.02,
                  angular_threshold=0.05, zero_tolerance=1e-9):
     """First qualifying sample at/after each trigger, without interpolation."""

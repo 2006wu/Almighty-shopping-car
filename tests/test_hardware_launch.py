@@ -25,9 +25,9 @@ def _flatten(items):
             yield item
 
 
-@pytest.mark.parametrize('flags', list(itertools.product(('false', 'true'), repeat=4)))
+@pytest.mark.parametrize('flags', list(itertools.product(('false', 'true'), repeat=3)))
 def test_each_real_source_disables_its_simulation(flags):
-    context = dict(zip(('use_real_lidar', 'use_real_imu', 'use_real_uwb', 'use_real_base'), flags))
+    context = dict(zip(('use_real_lidar', 'use_real_imu', 'use_real_base'), flags))
     context['fault_injection'] = 'false'
     actions = sim_actions()
     bridges = {a.name: a for a in actions if a.kind == 'Node' and hasattr(a, 'name')}
@@ -45,16 +45,13 @@ def test_each_real_source_disables_its_simulation(flags):
     declarations = {a.args[0]: a.default_value for a in harness if a.kind == 'DeclareLaunchArgument'}
     for flag in context.keys() - {'fault_injection'}:
         assert declarations[flag] == 'false'
-    for node in [a for a in harness if a.kind == 'Node']:
-        assert node.condition.kind == 'UnlessCondition'
-        assert node.condition.args[0].name == 'use_real_uwb'
     sim = next(a for a in harness if a.kind == 'IncludeLaunchDescription' and a.args[0].endswith('/sim.launch.py'))
     forwarded = dict(sim.launch_arguments)
     assert forwarded['odom_source'] == 'ekf'
     for kind in ('lidar', 'imu', 'base'):
         assert resolve(forwarded['use_real_'+kind], context) == context['use_real_'+kind]
     drivers = [a for a in harness if a.kind == 'IncludeLaunchDescription' and 'placeholder' in a.args[0]]
-    assert len(drivers) == 4
+    assert len(drivers) == 3
     for driver in drivers:
         assert driver.condition.kind == 'IfCondition'
         assert driver.condition.args[0].name in context
@@ -63,7 +60,7 @@ def test_each_real_source_disables_its_simulation(flags):
     assert dict(mux.launch_arguments)['initial_mode'] == 'idle'
 
 
-@pytest.mark.parametrize('kind', ['lidar', 'imu', 'uwb', 'base'])
+@pytest.mark.parametrize('kind', ['lidar', 'imu', 'base'])
 def test_placeholder_requires_explicit_pair(kind, tmp_path):
     env = load(f'shopping_robot_bringup/launch/{kind}_driver_placeholder.launch.py')
     env.update(Path=Path, LogError=action('LogError'), get_package_share_directory=lambda p: str(tmp_path/p))
@@ -82,7 +79,7 @@ def test_placeholder_requires_explicit_pair(kind, tmp_path):
 
 
 def test_noise_publishers_are_inside_explicit_channel_guards():
-    path = Path(__file__).resolve().parents[1]/'ros2_ws/src/shopping_uwb_follow/shopping_uwb_follow/wheel_odom_noise_node.py'
+    path = Path(__file__).resolve().parents[1]/'ros2_ws/src/shopping_robot_gazebo/shopping_robot_sim/wheel_odom_noise_node.py'
     tree = ast.parse(path.read_text())
     guards = [n for n in ast.walk(tree) if isinstance(n, ast.If)]
     for parameter, topic in [('simulate_wheel', '/wheel_odom_noisy'), ('simulate_imu', '/imu/with_covariance')]:
@@ -106,7 +103,7 @@ def test_simulator_truth_cannot_replace_real_source_odometry(kind):
         env['validate_sources'](context)
 
 
-@pytest.mark.parametrize('kind', ['lidar', 'imu', 'uwb', 'base'])
+@pytest.mark.parametrize('kind', ['lidar', 'imu', 'base'])
 def test_missing_explicit_driver_package_logs_error(kind):
     env = load(f'shopping_robot_bringup/launch/{kind}_driver_placeholder.launch.py')
     def missing(package):
@@ -116,7 +113,7 @@ def test_missing_explicit_driver_package_logs_error(kind):
     assert [a.kind for a in actions] == ['LogError']
 
 
-@pytest.mark.parametrize('kind', ['lidar', 'imu', 'uwb', 'base'])
+@pytest.mark.parametrize('kind', ['lidar', 'imu', 'base'])
 def test_placeholder_defaults_do_not_resolve_or_start_a_driver(kind):
     env = load(f'shopping_robot_bringup/launch/{kind}_driver_placeholder.launch.py')
 

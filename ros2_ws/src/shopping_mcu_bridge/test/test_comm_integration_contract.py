@@ -111,7 +111,7 @@ def test_entry_points_dependencies_and_opt_in_launches():
         assert func in [n.name for n in tree.body if isinstance(n, ast.FunctionDef)]
     xml = ET.parse(PKG/'package.xml')
     assert xml.find('export/build_type').text == 'ament_python'
-    for name in ('follow', 'guide'):
+    for name in ('guide',):
         source = (ROOT/f'ros2_ws/src/shopping_robot_bringup/launch/{name}.launch.py').read_text()
         assert "DeclareLaunchArgument('mcu_comm', default_value='false'" in source
         assert "condition=IfCondition(LaunchConfiguration('mcu_comm'))" in source
@@ -194,6 +194,6 @@ def test_node_telemetry_mapping_and_serial_errors_hold_link_lost():
 
 @pytest.mark.skipif(not (ROOT/'docs').is_dir(), reason='Repository files unavailable; mount /repo')
 def test_comm_include_is_after_use_sim_time_declaration():
-    for name in ('follow', 'guide'):
+    for name in ('guide',):
         source = (ROOT/f'ros2_ws/src/shopping_robot_bringup/launch/{name}.launch.py').read_text()
         assert source.index("DeclareLaunchArgument('use_sim_time'") < source.index("get_package_share_directory('shopping_mcu_bridge')")

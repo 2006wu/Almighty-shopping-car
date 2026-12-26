@@ -4,8 +4,8 @@ import math
 from pathlib import Path
 import statistics
 import pytest
-from shopping_uwb_follow.odom_noise import WheelNoise
-from shopping_uwb_follow.odom_metrics import DriftMetrics, Pose2, interpolate_pose
+from shopping_robot_sim.odom_noise import WheelNoise
+from shopping_robot_sim.odom_metrics import DriftMetrics, Pose2, interpolate_pose
 
 
 def test_noise_seed_and_scale():
@@ -68,7 +68,7 @@ def test_drift_distance_and_wrapped_heading():
 
 
 def test_pure_odometry_modules_have_no_ros_imports():
-    package = Path(__file__).parents[1]/'shopping_uwb_follow'
+    package = Path(__file__).parents[1]/'ros2_ws/src/shopping_robot_gazebo/shopping_robot_sim'
     for name in ('odom_noise.py', 'odom_metrics.py'):
         for node in ast.walk(ast.parse((package/name).read_text())):
             imports = ([a.name for a in node.names] if isinstance(node, ast.Import)
