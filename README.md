@@ -8,6 +8,18 @@
 
 目標展示為 **12 × 10 公尺的小型模擬商店**，配置恰好四排貨架、三條貨架間走道（各寬 1.6 公尺）、入口與結帳區，另有四個不對稱地標（端架、柱子、冷藏櫃、展示台），避免 SLAM 把相同的走道互相誤認。這是畢業專題的模擬展示場景。機器人出生姿態為世界座標 `(x, y, z, yaw) = (0, 0, 0.02, 0)`，朝向正 x；地面穩定後 base_footprint 接近 z = 0。以此初始原點建立 `odom`／`map`，六個區域目標使用與世界相同的平面座標，既有外部地圖須先對齊，不能直接套用。
 
+## 專案入口
+
+`develop` 是整合分支，`main` 用於里程碑。
+
+| 找什麼 | 從哪裡開始 |
+| --- | --- |
+| 模擬、建圖、定位、導航和跟隨 | [操作手冊](docs/USAGE.md) · [開發指令](scripts/dev.sh) |
+| ROS 2 套件與啟動配置 | [ros2_ws/src](ros2_ws/src) · [架構與設計索引](docs/README.md) |
+| 韌體與通訊模擬 | [模擬用戶端](firmware/sim_client/README.md) · [硬體規劃](hardware/README.md) |
+| Nav2 fork | [外部子模組宣告](.gitmodules) · [Nav2 操作與檢查](scripts/nav2/) |
+| 容器與測試 | [Compose 容器設定](docker/) · [測試入口](scripts/run_unit_tests.sh) |
+
 ## 驗證
 
 GitHub Actions 在 `main` 和 `develop` 的 PR 與提交上執行離線測試，包含固定模擬場景的設定、程式邏輯與 xacro 展開。需要私有 Nav2 子模組的檢查，可在已初始化子模組的本機環境執行。Gazebo 整合驗證請依 [操作手冊](docs/USAGE.md) 準備模擬環境。
