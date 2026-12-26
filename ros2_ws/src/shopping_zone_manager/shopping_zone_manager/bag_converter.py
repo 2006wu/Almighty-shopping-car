@@ -4,6 +4,7 @@ import math
 import json
 
 from .eval_metrics import finite
+from .planar_geometry import heading_difference, quaternion_yaw
 
 TRUTH = '/sim/ground_truth_odom'
 PERSON = '/uwb/person_ground_truth'
@@ -16,7 +17,7 @@ def yaw(q):
     x, y, z, w = (finite(q[k]) for k in ('x', 'y', 'z', 'w'))
     if abs(x*x+y*y+z*z+w*w-1) > 0.01:
         raise ValueError('Expected normalized quaternion')
-    return math.atan2(2*(w*z+x*y), 1-2*(y*y+z*z))
+    return quaternion_yaw(x, y, z, w)
 
 
 def convert_records(records, zones=(), map_world_transform=None, max_skew=0.15, pedestrian_radius=0.25):
@@ -85,8 +86,7 @@ def convert_records(records, zones=(), map_world_transform=None, max_skew=0.15, 
             fraction = (t-before[0])/(after[0]-before[0])
             values = [a+(b-a)*fraction for a, b in zip(before[1], after[1])]
             if len(values) == 3:
-                delta = math.atan2(math.sin(after[1][2]-before[1][2]),
-                                   math.cos(after[1][2]-before[1][2]))
+                delta = heading_difference(after[1][2], before[1][2])
                 values[2] = before[1][2]+delta*fraction
             return tuple(values)
         return at

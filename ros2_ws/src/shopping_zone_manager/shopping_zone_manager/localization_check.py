@@ -16,11 +16,12 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 from .experiment_node import ExperimentNode
 from .localization_metrics import aggregate, evaluate_zone, validate_truth_frames
+from .planar_geometry import quaternion_yaw
 from .zones import load_zones
 
 
 def yaw(q):
-    return math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+    return quaternion_yaw(q.x, q.y, q.z, q.w)
 
 
 class LocalizationCheck(ExperimentNode):
