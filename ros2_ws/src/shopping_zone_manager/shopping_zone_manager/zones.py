@@ -2,6 +2,8 @@ import math
 from dataclasses import dataclass
 import yaml
 
+from .planar_geometry import heading_difference
+
 
 @dataclass(frozen=True)
 class Zone:
@@ -65,5 +67,4 @@ def arrived(zone, pose, age, xy_tolerance=0.15, yaw_tolerance=0.25, max_age=0.5)
         return False
     x, y, yaw = pose
     return (math.hypot(x-zone.x, y-zone.y) <= xy_tolerance
-            and abs(math.atan2(math.sin(yaw-zone.yaw), math.cos(yaw-zone.yaw)))
-            <= yaw_tolerance)
+            and abs(heading_difference(yaw, zone.yaw)) <= yaw_tolerance)

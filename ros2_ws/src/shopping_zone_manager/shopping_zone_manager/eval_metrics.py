@@ -3,6 +3,8 @@ import math
 import statistics
 import xml.etree.ElementTree as ET
 
+from .planar_geometry import heading_difference
+
 
 def finite(value):
     """Convert a numeric value, rejecting booleans and non-finite data."""
@@ -74,8 +76,7 @@ def navigation_metrics(episodes):
             row.update(duration=last['t']-first['t'], path_length=length,
                        path_efficiency=straight/length if length > 0 else None,
                        final_position_error=math.hypot(goal[0]-last['x'], goal[1]-last['y']),
-                       final_yaw_error=abs(math.atan2(math.sin(goal[2]-last['yaw']),
-                                                     math.cos(goal[2]-last['yaw']))))
+                       final_yaw_error=abs(heading_difference(goal[2], last['yaw'])))
         results.append(row)
     successes = sum(row['success'] for row in results)
     return dict(episodes=results, count=len(results), successes=successes,

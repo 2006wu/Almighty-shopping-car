@@ -67,7 +67,8 @@ def test_scan_transform_and_validation():
     ranges = [math.inf]*720
     ranges[360] = 1
     points = scan_points(ranges, -math.pi, 2*math.pi/720, .12, 12, (.18, 0, 0))
-    assert points == pytest.approx([(1.18, 0)])
+    assert len(points) == 1
+    assert points[0] == pytest.approx((1.18, 0))
     for value in (math.nan, -math.inf, 0, 13):
         ranges[0] = value
         with pytest.raises(ValueError):

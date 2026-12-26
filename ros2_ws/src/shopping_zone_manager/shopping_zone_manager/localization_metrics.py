@@ -1,6 +1,8 @@
 """ROS-free planar localization statistics; angles are radians internally."""
 import math
 
+from .planar_geometry import heading_difference
+
 
 def validate_truth_frames(parent, child):
     """Accept only simulator truth or the legacy truth frame pairs."""
@@ -16,7 +18,7 @@ def pose_error(estimate, truth):
     if len(estimate) != 3 or len(truth) != 3 or not all(math.isfinite(v) for v in (*estimate, *truth)):
         raise ValueError('Expected finite planar poses')
     return (math.hypot(estimate[0]-truth[0], estimate[1]-truth[1]),
-            abs(math.atan2(math.sin(estimate[2]-truth[2]), math.cos(estimate[2]-truth[2]))))
+            abs(heading_difference(estimate[2], truth[2])))
 
 
 def statistics(values):
